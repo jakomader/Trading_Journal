@@ -6,6 +6,9 @@ export type LimitState = 'ok' | 'near' | 'stop'
 export type GoalState = 'above' | 'near' | 'below'
 export type MediaKind = 'entry' | 'exit' | 'htf' | 'other' | 'note'
 export type NoteType = 'plan_day' | 'plan_week' | 'review_month' | 'review_quarter' | 'free'
+export type TradeStatus = 'closed' | 'open' | 'missed'
+export type AccountStatus = 'not_started' | 'demo' | 'ongoing' | 'live' | 'waiting_payment'
+export type Bias = 'bullish' | 'bearish' | 'neutral' | 'day_off'
 
 export interface Account {
   id: number
@@ -24,10 +27,26 @@ export interface Account {
   goal_year: number
   position: number
   archived: boolean
+  status: AccountStatus
   trades: number
+  open_trades: number
   balance: number
   pnl: number
   return: number
+  win_rate: number
+  max_drawdown: number
+  deposits: number
+  withdrawals: number
+  payouts: number
+}
+
+export interface CashFlow {
+  id: number
+  account_id: number
+  at: string
+  amount: number
+  kind: 'deposit' | 'withdrawal' | 'payout'
+  comment: string | null
 }
 
 export interface AccountBrief {
@@ -35,6 +54,7 @@ export interface AccountBrief {
   name: string
   base_currency: Currency
   color: string | null
+  status?: AccountStatus
 }
 
 export interface Instrument {
@@ -48,6 +68,7 @@ export interface Instrument {
   logo_url: string | null
   source?: string
   trades?: number
+  favorite?: boolean
 }
 
 export interface Media {
@@ -124,6 +145,17 @@ export interface Trade {
   notes: { id: number; title: string; type: NoteType }[]
   calc: TradeCalc | null
   warnings?: string[]
+  status: TradeStatus
+  result_r: number | null
+  timeframe: string | null
+  style: string | null
+  executions: string[]
+  parent_id: number | null
+  copies: { id: number; account_id: number }[]
+  duration_min: number | null
+  review_html: string | null
+  has_review: boolean
+  potential_r?: number | null
 }
 
 export interface GroupStats {
@@ -138,6 +170,7 @@ export interface GroupStats {
   total_r: number
   profit_factor: number | null
   plan_followed_pct: number
+  avg_duration_min?: number | null
 }
 
 export interface CurrencyBreakdown {
@@ -187,6 +220,16 @@ export interface Summary {
   by_grade: GroupStats[]
   by_tag: GroupStats[]
   sparkline: number[]
+  deposits: number
+  withdrawals: number
+  avg_duration_min: number | null
+  avg_monthly_pnl: number
+  months_traded: number
+  open_trades: number
+  open_risk: number
+  missed_trades: number
+  missed_r: number
+  missed_wins: number
 }
 
 export interface PeriodRow {
@@ -212,6 +255,8 @@ export interface PeriodRow {
   plan_followed_pct: number
   violations: number
   trade_ids: number[]
+  flows?: number
+  avg_duration_min?: number | null
   limit?: number
   limit_rub?: number
   limit_status?: LimitState | null
@@ -268,6 +313,11 @@ export interface Note {
   updated_at: string
   excerpt: string
   content_html?: string
+  bias: Bias | null
+  instrument: Instrument | null
+  archived: boolean
+  popularity: number
+  last_used: string | null
 }
 
 export interface Settings {
@@ -275,8 +325,14 @@ export interface Settings {
   rolling_window: number
   display_currency: Currency
   note_types: Record<NoteType, string>
+  template_types: Record<string, string>
   account_defaults: Partial<Account>
+  account_statuses: Record<AccountStatus, string>
+  attr_kinds: Record<'timeframe' | 'style' | 'execution', string>
+  note_bias: Record<Bias, string>
 }
+
+export type Attrs = Record<'timeframe' | 'style' | 'execution', { id: number; name: string }[]>
 
 export interface DictItem {
   id: number

@@ -975,7 +975,10 @@ def combine_ledgers(parts: Sequence[tuple[Row, float]], initial_deposit: float, 
     if not parts:
         return []
     orig = {row.id: (row, factor) for row, factor in parts}
-    trades = [replace(row.trade, fx_rate=row.trade.fx_rate * factor) for row, factor in parts]
+    # P&L берётся уже посчитанным на своём счёте (в т.ч. для сделок, введённых в R),
+    # чтобы риск не пересчитывался от депозита всего портфеля.
+    trades = [replace(row.trade, fx_rate=row.trade.fx_rate * factor, result_r=None, pnl=row.net_pnl, commission=0.0)
+              for row, factor in parts]
     combined = compute_ledger(trades, replace(s, initial_deposit=initial_deposit))
     for row in combined:
         src, factor = orig[row.id]

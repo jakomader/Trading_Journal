@@ -70,7 +70,7 @@ function DictEditor({ path, title, withColor, withDescription }: { path: string;
   const [name, setName] = useState('')
   const [editing, setEditing] = useState<DictItem | null>(null)
   const call = async (fn: () => Promise<unknown>) => {
-    try { await fn(); qc.invalidateQueries({ queryKey: [path] }) } catch (e) { toast('error', (e as Error).message) }
+    try { await fn(); qc.invalidateQueries() } catch (e) { toast('error', (e as Error).message) }
   }
   return (
     <div className="card">
@@ -152,10 +152,10 @@ function Templates() {
     setHtml(r.content_html)
     qc.invalidateQueries({ queryKey: ['templates'] })
   }
-  const types = s.data?.note_types ?? ({} as Record<NoteType, string>)
+  const types = (s.data?.template_types ?? {}) as Record<NoteType, string>
   return (
     <div className="card">
-      <div className="card-head"><h3>Шаблоны заметок</h3><span className="hint">подставляются в новую заметку соответствующего типа</span></div>
+      <div className="card-head"><h3>Шаблоны заметок и разбора сделки</h3><span className="hint">подставляются в новую заметку соответствующего типа</span></div>
       <div className="row wrap" style={{ marginBottom: 10 }}>
         <div className="seg">{(Object.entries(types) as [NoteType, string][]).map(([k, v]) => <button key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{v}</button>)}</div>
         <div style={{ marginLeft: 'auto' }} className="row">
@@ -178,6 +178,11 @@ export default function SettingsPage() {
           <DictEditor path="setups" title="Сетапы" withDescription />
           <DictEditor path="tags" title="Теги" withColor />
           <Instruments />
+        </div>
+        <div className="grid grid-3">
+          <DictEditor path="attrs/timeframe" title="Таймфреймы входа" />
+          <DictEditor path="attrs/style" title="Стили торговли" />
+          <DictEditor path="attrs/execution" title="Модели входа (Execution)" />
         </div>
         <Templates />
         <div className="card small">

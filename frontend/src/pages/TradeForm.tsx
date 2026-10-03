@@ -1,15 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronLeft, ChevronRight, Save, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import InstrumentPicker from '../components/InstrumentPicker'
 import Lightbox from '../components/Lightbox'
 import MediaGallery, { uploadPending, type PendingItem } from '../components/MediaGallery'
-import { Loading, MultiSelect, TagInput } from '../components/ui'
-import { DIRECTION_RU, FX_SOURCE_RU, fmtDate, money, num, pct, rMult, toLocalInput } from '../format'
-import { useAccounts, useApp, useCurrentAccount, useToast } from '../store'
-import type { Account, Currency, DictItem, Direction, Grade, Instrument, Note, Trade } from '../types'
+import { Loading, Modal, MultiSelect, TagInput } from '../components/ui'
+import RichEditor from '../components/RichEditor'
+import { DIRECTION_RU, FX_SOURCE_RU, fmtDate, fmtDuration, money, num, pct, rMult, STATUS_RU, toLocalInput } from '../format'
+import { useAccounts, useApp, useAttrs, useCurrentAccount, useToast } from '../store'
+import type { Account, Currency, DictItem, Direction, Grade, Instrument, Note, Trade, TradeStatus } from '../types'
 
 const GRADES: Grade[] = ['A+', 'A', 'B+', 'B']
 
@@ -34,6 +35,13 @@ interface FormState {
   comment: string
   tags: string[]
   note_ids: number[]
+  status: TradeStatus
+  result_mode: 'money' | 'r'
+  result_r: string
+  timeframe: string
+  style: string
+  executions: string[]
+  review_html: string
 }
 
 interface Check {
@@ -55,6 +63,7 @@ function emptyForm(acc: Account | null): FormState {
     account_id: acc?.id ?? null, instrument: null, direction: 'long', entry_at: toLocalInput(new Date()), exit_at: '',
     setup: '', grade: null, risk_pct: '', currency: acc?.base_currency ?? 'RUB', fx_rate_manual: '', entry_price: '',
     exit_price: '', stop_loss: '', volume: '', pnl: '', commission: '', plan_followed: true, comment: '', tags: [], note_ids: [],
+    status: 'closed', result_mode: 'money', result_r: '', timeframe: '', style: '', executions: [], review_html: '',
   }
 }
 
@@ -65,11 +74,17 @@ function fromTrade(t: Trade): FormState {
     currency: t.currency, fx_rate_manual: s(t.fx_rate_manual), entry_price: s(t.entry_price), exit_price: s(t.exit_price),
     stop_loss: s(t.stop_loss), volume: s(t.volume), pnl: s(t.pnl), commission: s(t.commission || null),
     plan_followed: t.plan_followed, comment: t.comment ?? '', tags: t.tags, note_ids: t.notes.map((x) => x.id),
+    status: t.status, result_mode: t.result_r !== null ? 'r' : 'money', result_r: s(t.result_r),
+    timeframe: t.timeframe ?? '', style: t.style ?? '', executions: t.executions, review_html: t.review_html ?? '',
   }
 }
 
 export default function TradeForm() {
   const { id } = useParams()
+  const [sp] = useSearchParams()
+  const attrs = useAttrs()
+  const templates = useQuery({ queryKey: ['templates'], queryFn: () => api.get<Record<string, string>>('/api/templates') })
+  const [copyOpen, setCopyOpen] = useState(false)
   const tradeId = id ? Number(id) : null
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -101,8 +116,19 @@ export default function TradeForm() {
   }, [trade.data])
   useEffect(() => {
     if (tradeId === null) {
-      setF(emptyForm(current ?? activeAccounts[0] ?? null))
+      const base = emptyForm(current ?? activeAccounts[0] ?? null)
+      // «Создать сделку» из торгового плана: связь с заметкой и инструмент плана
+      const noteId = Number(sp.get('note'))
+      if (noteId) base.note_ids = [noteId]
+      setF(base)
       setPending([])
+      const instId = Number(sp.get('instrument'))
+      if (instId) {
+        api.get<Instrument[]>('/api/instruments').then((list) => {
+          const inst = list.find((x) => x.id === instId)
+          if (inst) setF((x) => ({ ...x, instrument: inst }))
+        }).catch(() => {})
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tradeId, accounts.data])
@@ -143,8 +169,11 @@ export default function TradeForm() {
   const entry = n(f.entry_price), stop = n(f.stop_loss), exit = n(f.exit_price), vol = n(f.volume)
   const suggestedVolume = riskCcy !== null && entry !== null && stop !== null && entry !== stop ? riskCcy / Math.abs(entry - stop) : null
   const pricePnl = entry !== null && exit !== null && vol !== null ? (exit - entry) * vol * (f.direction === 'long' ? 1 : -1) : null
-  const netPnl = (n(f.pnl) ?? 0) - (n(f.commission) ?? 0)
-  const previewR = riskBase ? (netPnl * rateToBase) / riskBase : null
+  const rMode = f.result_mode === 'r'
+  const resultR = n(f.result_r)
+  const netPnl = rMode ? (resultR !== null && riskCcy !== null ? resultR * riskCcy : 0) : (n(f.pnl) ?? 0) - (n(f.commission) ?? 0)
+  const previewR = rMode ? resultR : riskBase ? (netPnl * rateToBase) / riskBase : null
+  const duration = f.exit_at && f.entry_at ? (new Date(f.exit_at).getTime() - new Date(f.entry_at).getTime()) / 60000 : null
 
   const pickGrade = (g: Grade) => {
     const r = account?.grade_risk[g]
@@ -162,18 +191,21 @@ export default function TradeForm() {
     if (!f.account_id) errs.push('Выберите счёт')
     if (!f.instrument) errs.push('Выберите инструмент')
     if (!f.entry_at) errs.push('Укажите дату входа')
-    if (tradeId === null && !f.grade) errs.push('Укажите оценку сетапа')
+    if (tradeId === null && !f.grade && f.status !== 'missed') errs.push('Укажите оценку сетапа')
     if (riskPct === null) errs.push('Укажите риск %')
-    if (n(f.pnl) === null) errs.push('Укажите результат P&L')
+    if (f.status === 'closed' && (rMode ? resultR === null : n(f.pnl) === null)) errs.push(rMode ? 'Укажите результат в R' : 'Укажите результат P&L')
     setErrors(errs)
     if (errs.length || blocked) return
-    const body = {
+    const body: Record<string, unknown> = {
       account_id: f.account_id, instrument_id: f.instrument!.id, direction: f.direction, entry_at: entryIso,
       exit_at: f.exit_at ? `${f.exit_at}:00` : null, setup: f.setup || null, grade: f.grade, currency: f.currency,
       fx_rate_manual: needsRate ? n(f.fx_rate_manual) : null, risk_pct: (riskPct ?? 0) / 100,
-      entry_price: entry, exit_price: exit, stop_loss: stop, volume: vol, pnl: n(f.pnl), commission: n(f.commission) ?? 0,
+      entry_price: entry, exit_price: exit, stop_loss: stop, volume: vol, pnl: n(f.pnl) ?? 0, commission: n(f.commission) ?? 0,
       plan_followed: f.plan_followed, comment: f.comment || null, tags: f.tags, note_ids: f.note_ids,
+      status: f.status, result_r: rMode ? resultR : null, timeframe: f.timeframe || null, style: f.style || null,
+      executions: f.executions, review_html: f.review_html,
     }
+    if (rMode) body.pnl = 0
     setSaving(true)
     try {
       const saved = tradeId === null ? await api.post<Trade>('/api/trades', body) : await api.put<Trade>(`/api/trades/${tradeId}`, body)
@@ -233,6 +265,9 @@ export default function TradeForm() {
         )}
         <div className="actions">
           {tradeId !== null && <button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Удалить</button>}
+          {tradeId !== null && activeAccounts.length > 1 && (
+            <button type="button" className="btn" onClick={() => setCopyOpen(true)} title="Copy Trade: та же сделка на другом счёте"><Copy size={15} /> На другой счёт</button>
+          )}
           {tradeId === null && <button type="button" className="btn" disabled={saving || blocked} onClick={() => submit(true)} title="Ctrl+Shift+Enter">Сохранить и ещё</button>}
           <button type="submit" className="btn btn-primary" disabled={saving || blocked} title="Ctrl+Enter"><Save size={15} /> Сохранить <kbd style={{ color: '#dbe5ff' }}>⌘↵</kbd></button>
         </div>
@@ -256,7 +291,7 @@ export default function TradeForm() {
             <div className="form-grid">
               <div className="field span-2">
                 <label>Инструмент</label>
-                <InstrumentPicker value={f.instrument} onChange={pickInstrument} autoFocus={tradeId === null} />
+                <InstrumentPicker value={f.instrument} onChange={pickInstrument} autoFocus={tradeId === null && !sp.get('instrument')} />
               </div>
               <div className="field">
                 <label>Счёт</label>
@@ -274,6 +309,27 @@ export default function TradeForm() {
                     <button type="button" key={d} className={`${f.direction === d ? `on ${d === 'long' ? 'pos' : 'neg'}` : ''}`} onClick={() => set({ direction: d })}>{DIRECTION_RU[d]}</button>
                   ))}
                 </div>
+              </div>
+              <div className="field span-2">
+                <label>Статус</label>
+                <div className="seg">
+                  {(['closed', 'open', 'missed'] as TradeStatus[]).map((st) => (
+                    <button type="button" key={st} className={f.status === st ? 'on' : ''} onClick={() => set({ status: st })}
+                      title={st === 'missed' ? 'Сетап был, но вход не сделан — в P&L не идёт, считается упущенный R' : st === 'open' ? 'Позиция ещё открыта — в статистику не входит' : ''}>
+                      {STATUS_RU[st]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="field">
+                <label>Таймфрейм входа</label>
+                <input list="tfs" value={f.timeframe} onChange={(e) => set({ timeframe: e.target.value })} placeholder="H1, M15…" />
+                <datalist id="tfs">{(attrs.data?.timeframe ?? []).map((x) => <option key={x.id} value={x.name} />)}</datalist>
+              </div>
+              <div className="field">
+                <label>Стиль</label>
+                <input list="styles" value={f.style} onChange={(e) => set({ style: e.target.value })} placeholder="Интрадей, свинг…" />
+                <datalist id="styles">{(attrs.data?.style ?? []).map((x) => <option key={x.id} value={x.name} />)}</datalist>
               </div>
               <div className="field">
                 <label>Вход: дата и время</label>
@@ -341,15 +397,23 @@ export default function TradeForm() {
                 )}
               </div>
               <div className="field">
-                <label>Результат P&L, {f.currency}</label>
-                <input inputMode="decimal" value={f.pnl} onChange={(e) => set({ pnl: e.target.value })} />
-                {pricePnl !== null && (
+                <label className="row" style={{ justifyContent: 'space-between' }}>
+                  <span>{f.status === 'missed' ? 'Потенциальный результат' : 'Результат'}, {rMode ? 'R' : f.currency}</span>
+                  <span className="seg" style={{ padding: 1 }}>
+                    <button type="button" className={!rMode ? 'on' : ''} onClick={() => set({ result_mode: 'money' })} style={{ padding: '1px 7px', fontSize: 11 }}>{f.currency}</button>
+                    <button type="button" className={rMode ? 'on' : ''} onClick={() => set({ result_mode: 'r' })} style={{ padding: '1px 7px', fontSize: 11 }} title="Ввод в R: P&L = R × риск">R</button>
+                  </span>
+                </label>
+                {rMode
+                  ? <input inputMode="decimal" value={f.result_r} onChange={(e) => set({ result_r: e.target.value })} placeholder="напр. 2.5 или -1" />
+                  : <input inputMode="decimal" value={f.pnl} onChange={(e) => set({ pnl: e.target.value })} />}
+                {!rMode && pricePnl !== null && (
                   <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set({ pnl: String(+pricePnl.toFixed(8)) })}>
                     из цен: {num(pricePnl, 2)}
                   </button>
                 )}
               </div>
-              <div className="field">
+              <div className="field" style={{ display: rMode ? 'none' : undefined }}>
                 <label>Комиссия, {f.currency}</label>
                 <input inputMode="decimal" value={f.commission} onChange={(e) => set({ commission: e.target.value })} placeholder="0" />
               </div>
@@ -359,6 +423,23 @@ export default function TradeForm() {
                   <button type="button" className={f.plan_followed === true ? 'on pos' : ''} onClick={() => set({ plan_followed: true })}>Да</button>
                   <button type="button" className={f.plan_followed === false ? 'on neg' : ''} onClick={() => set({ plan_followed: false })}>Нет</button>
                   <button type="button" className={f.plan_followed === null ? 'on' : ''} onClick={() => set({ plan_followed: null })}>—</button>
+                </div>
+              </div>
+              <div className="field span-4">
+                <label>Модели входа</label>
+                <div className="row wrap">
+                  {[...new Set([...(attrs.data?.execution ?? []).map((x) => x.name), ...f.executions])].map((name) => {
+                    const on = f.executions.includes(name)
+                    return (
+                      <button type="button" key={name} className={`chip ${on ? 'on' : ''}`}
+                        onClick={() => set({ executions: on ? f.executions.filter((x) => x !== name) : [...f.executions, name] })}>{name}</button>
+                    )
+                  })}
+                  <input placeholder="+ новая модель" style={{ width: 150, minHeight: 28, padding: '3px 8px' }}
+                    onKeyDown={(e) => {
+                      const v = (e.target as HTMLInputElement).value.trim()
+                      if (e.key === 'Enter' && v) { e.preventDefault(); if (!f.executions.includes(v)) set({ executions: [...f.executions, v] }); (e.target as HTMLInputElement).value = '' }
+                    }} />
                 </div>
               </div>
               <div className="field span-2">
@@ -387,6 +468,14 @@ export default function TradeForm() {
             <MediaGallery tradeId={tradeId} media={media} pending={pending} setPending={setPending}
               onChanged={() => qc.invalidateQueries({ queryKey: ['trade', tradeId] })} onOpen={(i) => setLightbox(i)} />
           </div>
+          <div className="card">
+            <div className="card-head"><h3>Разбор сделки</h3><span className="hint">идея по таймфреймам, момент выхода, выводы</span>
+              {!f.review_html && templates.data?.trade && (
+                <div className="right"><button type="button" className="btn btn-sm" onClick={() => set({ review_html: templates.data!.trade })}>Вставить шаблон</button></div>
+              )}
+            </div>
+            <RichEditor value={f.review_html} onChange={(v) => set({ review_html: v })} noteId={null} placeholder="Опишите идею и выводы… Ctrl+V вставляет скриншот" />
+          </div>
         </div>
 
         <div className="stack">
@@ -399,7 +488,17 @@ export default function TradeForm() {
               <span>Чистый P&L ({f.currency})</span><span className={netPnl >= 0 ? 'pos' : 'neg'}>{money(netPnl, f.currency)}</span>
               {f.currency !== base && <><span>Чистый P&L ({base})</span><span className={netPnl >= 0 ? 'pos' : 'neg'}>{money(netPnl * rateToBase, base)}</span></>}
               <span>R (предварительно)</span><span className={(previewR ?? 0) >= 0 ? 'pos' : 'neg'}>{rMult(previewR)}</span>
+              <span>Длительность</span><span>{fmtDuration(duration)}</span>
             </div>
+            {f.status !== 'closed' && <div className="small muted" style={{ marginTop: 8 }}>{f.status === 'open' ? 'Открытая позиция не входит в баланс и статистику, пока не закрыта.' : 'Пропущенный сетап: в P&L не идёт, учитывается упущенный R.'}</div>}
+            {trade.data && (trade.data.parent_id || trade.data.copies.length > 0) && (
+              <div className="small" style={{ marginTop: 8 }}>
+                {trade.data.parent_id && <div>Копия сделки <a href={`/trades/${trade.data.parent_id}`} onClick={(e) => { e.preventDefault(); nav(`/trades/${trade.data!.parent_id}`) }}>№{trade.data.parent_id}</a></div>}
+                {trade.data.copies.map((c) => (
+                  <div key={c.id}>Копия на счёте «{(accounts.data ?? []).find((a) => a.id === c.account_id)?.name}»: <a href={`/trades/${c.id}`} onClick={(e) => { e.preventDefault(); nav(`/trades/${c.id}`) }}>открыть</a></div>
+                ))}
+              </div>
+            )}
             {c && (
               <>
                 <div className="sep" />
@@ -438,6 +537,10 @@ export default function TradeForm() {
       {lightbox !== null && (
         <Lightbox items={lbItems} start={{ item: 0, image: lightbox }} onClose={() => setLightbox(null)} />
       )}
+      {copyOpen && trade.data && (
+        <CopyModal trade={trade.data} accounts={activeAccounts.filter((a) => a.id !== trade.data!.account_id)}
+          onClose={() => setCopyOpen(false)} onDone={(ids) => { qc.invalidateQueries(); toast('ok', `Создано копий: ${ids.length}`); setCopyOpen(false) }} />
+      )}
     </form>
   )
 }
@@ -448,4 +551,40 @@ function conv(src: Currency, dst: Currency, usdRub: number | null): number {
   if (!usdRub) return 0
   if (usdLike(src) && dst === 'RUB') return usdRub
   return 1 / usdRub
+}
+
+
+function CopyModal({ trade, accounts, onClose, onDone }: {
+  trade: Trade; accounts: Account[]; onClose: () => void; onDone: (ids: number[]) => void
+}) {
+  const [sel, setSel] = useState<number[]>([])
+  const [sameR, setSameR] = useState(true)
+  const [err, setErr] = useState('')
+  const run = async () => {
+    try {
+      const r = await api.post<{ created: number[] }>(`/api/trades/${trade.id}/copy`, { account_ids: sel, same_r: sameR })
+      onDone(r.created)
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
+  return (
+    <Modal title="Копировать сделку на другие счета" onClose={onClose}>
+      <div className="stack">
+        {accounts.map((a) => (
+          <label key={a.id} className="row">
+            <input type="checkbox" checked={sel.includes(a.id)} onChange={(e) => setSel(e.target.checked ? [...sel, a.id] : sel.filter((x) => x !== a.id))} />
+            {a.name} <span className="muted small">{a.base_currency} · {money(a.balance, a.base_currency)}</span>
+          </label>
+        ))}
+        <label className="row"><input type="checkbox" checked={sameR} onChange={(e) => setSameR(e.target.checked)} /> С тем же R ({rMult(trade.calc?.r ?? trade.result_r)}) — P&L пересчитается от депозита и риска счёта</label>
+        <div className="small muted">Копии помечаются и могут быть исключены из сводной статистики фильтром «Без копий».</div>
+        {err && <div className="err-box">{err}</div>}
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn" onClick={onClose}>Отмена</button>
+          <button className="btn btn-primary" disabled={!sel.length} onClick={run}>Копировать</button>
+        </div>
+      </div>
+    </Modal>
+  )
 }

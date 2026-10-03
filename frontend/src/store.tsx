@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { api } from './api'
-import type { Account, Currency, Settings } from './types'
+import type { Account, Attrs, Currency, Settings } from './types'
 
 export interface Filters {
   date_from: string
@@ -14,11 +14,16 @@ export interface Filters {
   tags: string[]
   outcome: string
   plan: string
+  timeframes: string[]
+  styles: string[]
+  executions: string[]
+  copies: string
+  last: string
 }
 
 export const EMPTY_FILTERS: Filters = {
   date_from: '', date_to: '', instruments: [], setups: [], grades: [], currencies: [], directions: [], tags: [],
-  outcome: '', plan: '',
+  outcome: '', plan: '', timeframes: [], styles: [], executions: [], copies: '', last: '',
 }
 
 interface AppState {
@@ -96,6 +101,10 @@ export function useAccounts() {
   return useQuery({ queryKey: ['accounts'], queryFn: () => api.get<Account[]>('/api/accounts') })
 }
 
+export function useAttrs() {
+  return useQuery({ queryKey: ['attrs'], queryFn: () => api.get<Attrs>('/api/attrs') })
+}
+
 export function useSettings() {
   return useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/settings') })
 }
@@ -118,11 +127,13 @@ export function useScopeParams(withFilters = true): Record<string, string | numb
   if (withFilters) {
     p.date_from = filters.date_from || undefined
     p.date_to = filters.date_to || undefined
-    for (const k of ['instruments', 'setups', 'grades', 'currencies', 'directions', 'tags'] as const) {
+    for (const k of ['instruments', 'setups', 'grades', 'currencies', 'directions', 'tags', 'timeframes', 'styles', 'executions'] as const) {
       if (filters[k].length) p[k] = filters[k].join(',')
     }
     p.outcome = filters.outcome || undefined
     p.plan = filters.plan || undefined
+    p.copies = filters.copies || undefined
+    p.last = filters.last || undefined
   }
   return p
 }

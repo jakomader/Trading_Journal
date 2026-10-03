@@ -54,6 +54,21 @@ export const fmtDateTime = (d: string | null | undefined) => {
 }
 export const fmtShort = (d: string) => dayjs(d).format('DD.MM')
 
+/** Длительность позиции: «45 мин», «2 ч 30 мин», «3 д 4 ч». */
+export function fmtDuration(min: number | null | undefined): string {
+  if (min === null || min === undefined || Number.isNaN(min)) return '—'
+  const m = Math.round(min)
+  if (m < 60) return `${m} мин`
+  const h = Math.floor(m / 60)
+  if (h < 24) return m % 60 ? `${h} ч ${m % 60} мин` : `${h} ч`
+  const d = Math.floor(h / 24)
+  return h % 24 ? `${d} д ${h % 24} ч` : `${d} д`
+}
+
+export const STATUS_RU = { closed: 'Закрыта', open: 'Открыта', missed: 'Пропущена' } as const
+export const BIAS_RU = { bullish: 'Бычий', bearish: 'Медвежий', neutral: 'Нейтральный', day_off: 'Выходной' } as const
+export const ACCOUNT_STATUS_RU = { not_started: 'Не начат', demo: 'Демо', ongoing: 'Активен', live: 'Live', waiting_payment: 'Ожидает выплату' } as const
+
 export const DIRECTION_RU: Record<Direction, string> = { long: 'Лонг', short: 'Шорт' }
 export const OUTCOME_RU: Record<Outcome, string> = { win: 'Прибыль', loss: 'Убыток', be: 'БУ' }
 export const LIMIT_RU: Record<LimitState, string> = { ok: 'В норме', near: 'Близко к лимиту', stop: 'Превышен — стоп' }

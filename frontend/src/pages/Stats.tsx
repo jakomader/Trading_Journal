@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import FiltersBar from '../components/FiltersBar'
 import { Empty, GradeBadge, LimitBadge, Loading } from '../components/ui'
-import { DIRECTION_RU, GOAL_RU, money, num, pct, rMult, WEEKDAYS_FULL } from '../format'
+import { DIRECTION_RU, fmtDuration, GOAL_RU, money, num, pct, rMult, WEEKDAYS_FULL } from '../format'
 import { EMPTY_FILTERS, useApp, useScopeParams } from '../store'
 import type { Currency, GroupStats, PeriodRow } from '../types'
 
@@ -25,6 +25,10 @@ const BREAKDOWN_TABS = [
   { k: 'currency', l: 'Валюты' },
   { k: 'plan', l: 'Соблюдение плана' },
   { k: 'tag', l: 'Теги' },
+  { k: 'timeframe', l: 'Таймфреймы' },
+  { k: 'style', l: 'Стили' },
+  { k: 'execution', l: 'Модели входа' },
+  { k: 'account', l: 'Счета' },
 ]
 
 function PeriodTable({ kind }: { kind: string }) {
@@ -102,6 +106,7 @@ function keyLabel(field: string, key: GroupStats['key']): ReactNode {
   if (field === 'weekday') return WEEKDAYS_FULL[Number(key)]
   if (field === 'hour') return `${String(key).padStart(2, '0')}:00`
   if (field === 'tag') return key === '—' ? <span className="muted">Без тегов</span> : `#${key}`
+  if (key === '—') return <span className="muted">Не указано</span>
   return String(key)
 }
 
@@ -121,7 +126,7 @@ function BreakdownTable({ field }: { field: string }) {
         <thead>
           <tr><th>{BREAKDOWN_TABS.find((t) => t.k === field)?.l}</th><th className="r">Сделок</th><th className="r">Приб.</th><th className="r">Убыт.</th>
             <th className="r">Win rate</th><th className="r">Средний R</th><th className="r">Сумма R</th><th className="r">P&L</th><th style={{ width: 160 }} />
-            <th className="r">Средний P&L</th><th className="r">PF</th><th className="r">План</th></tr>
+            <th className="r">Средний P&L</th><th className="r">PF</th><th className="r">Ср. время</th><th className="r">План</th></tr>
         </thead>
         <tbody>
           {q.data.items.map((g) => (
@@ -141,6 +146,7 @@ function BreakdownTable({ field }: { field: string }) {
               </td>
               <td className="r num">{money(g.avg_pnl, ccy)}</td>
               <td className="r num">{g.profit_factor === null ? '—' : num(g.profit_factor, 2)}</td>
+              <td className="r num">{fmtDuration(g.avg_duration_min)}</td>
               <td className="r num">{pct(g.plan_followed_pct, 0)}</td>
             </tr>
           ))}

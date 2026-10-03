@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDownUp, Check, Download, Eye, Image as ImageIcon, Trash2, X } from 'lucide-react'
+import { ArrowDownUp, CalendarDays, Check, ChevronLeft, ChevronRight, Download, Eye, Image as ImageIcon, LayoutGrid, Rows3, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, downloadUrl } from '../api'
 import FiltersBar from '../components/FiltersBar'
 import Lightbox from '../components/Lightbox'
 import { DirBadge, Empty, GradeBadge, InstrumentLabel, Loading, PnlBadge, RBadge, RetBadge } from '../components/ui'
-import { fmtDateTime, pct } from '../format'
+import { DIRECTION_RU, fmtDateTime, fmtDuration, money, pct, rMult, STATUS_RU, WEEKDAYS } from '../format'
 import { useAccounts, useCurrentAccount, useScopeParams, useToast } from '../store'
-import type { Summary, Trade } from '../types'
+import type { Currency, Summary, Trade } from '../types'
+import dayjs from 'dayjs'
 import { SidePanel } from './Dashboard'
 
 interface ListResp {
@@ -24,6 +25,8 @@ const COLS: { key: string; label: string; sort?: string; right?: boolean }[] = [
   { key: 'dir', label: 'Позиция' },
   { key: 'setup', label: 'Сетап', sort: 'setup' },
   { key: 'grade', label: 'Оценка', sort: 'grade' },
+  { key: 'tf', label: 'ТФ' },
+  { key: 'dur', label: 'Длит.', sort: 'duration' },
   { key: 'tags', label: 'Теги' },
   { key: 'risk', label: 'Риск', sort: 'risk', right: true },
   { key: 'pnl', label: 'P&L', sort: 'pnl', right: true },
@@ -42,6 +45,10 @@ export default function Trades() {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [focus, setFocus] = useState(0)
   const [lb, setLb] = useState<{ item: number; image: number } | null>(null)
+  const [view, setView] = useState<'table' | 'gallery' | 'calendar'>(() => {
+    try { return (localStorage.getItem('tj.tradesView') as 'table') || 'table' } catch { return 'table' }
+  })
+  const changeView = (v: typeof view) => { setView(v); try { localStorage.setItem('tj.tradesView', v) } catch { /* ignore */ } }
 
   const list = useQuery({
     queryKey: ['trades', params, sort],
@@ -97,6 +104,11 @@ export default function Trades() {
         <h1>Журнал сделок</h1>
         <span className="sub">{list.data ? `${list.data.total} сделок` : ''} · ↑↓ / j k — выбор, Enter — открыть, Пробел — скрины</span>
         <div className="actions">
+          <div className="seg" aria-label="Вид">
+            <button className={view === 'table' ? 'on' : ''} onClick={() => changeView('table')} title="Таблица"><Rows3 size={15} /></button>
+            <button className={view === 'gallery' ? 'on' : ''} onClick={() => changeView('gallery')} title="Галерея"><LayoutGrid size={15} /></button>
+            <button className={view === 'calendar' ? 'on' : ''} onClick={() => changeView('calendar')} title="Календарь"><CalendarDays size={15} /></button>
+          </div>
           {selected.size > 0 && (
             <>
               <button className="btn btn-danger" onClick={deleteSelected}><Trash2 size={15} /> Удалить ({selected.size})</button>
@@ -109,6 +121,11 @@ export default function Trades() {
       </div>
       <FiltersBar />
       <div className="split">
+        {view === 'gallery' && list.data ? (
+          <Gallery items={items} ccy={ccy} onOpen={(id) => nav(`/trades/${id}`)} onShots={(i) => setLb({ item: i, image: 0 })} />
+        ) : view === 'calendar' && list.data ? (
+          <TradeCalendar items={items} ccy={ccy} onOpen={(id) => nav(`/trades/${id}`)} />
+        ) : (
         <div className={`card ${list.isFetching ? 'loading-fade' : ''}`} style={{ padding: 0 }}>
           {!list.data ? <Loading /> : items.length === 0 ? <Empty>Сделок не найдено</Empty> : (
             <div className="table-wrap" style={{ maxHeight: 'calc(100vh - 230px)' }}>
@@ -127,11 +144,12 @@ export default function Trades() {
                 </thead>
                 <tbody>
                   {items.map((t, i) => {
-                    const c = t.calc!
+                    const c = t.calc
                     const shots = t.media.filter((m) => m.url)
                     return (
-                      <tr key={t.id} className={`clickable ${c.violation ? 'violation' : ''} ${i === focus ? 'focus' : ''}`}
-                        onClick={() => nav(`/trades/${t.id}`)} title={c.violation ? 'Сделка при превышенном лимите' : undefined}>
+                      <tr key={t.id} className={`clickable ${c?.violation ? 'violation' : ''} ${i === focus ? 'focus' : ''}`}
+                        onClick={() => nav(`/trades/${t.id}`)} title={c?.violation ? 'Сделка при превышенном лимите' : undefined}
+                        style={{ opacity: t.status === 'missed' ? 0.7 : 1 }}>
                         <td onClick={(e) => e.stopPropagation()}>
                           <input type="checkbox" checked={selected.has(t.id)} onChange={(e) => {
                             const s = new Set(selected)
@@ -152,17 +170,29 @@ export default function Trades() {
                           </div>
                         </td>
                         {showAccount && <td><span className="row nowrap"><i className="acc-dot" style={{ background: t.account?.color ?? 'var(--s1)' }} />{t.account?.name}</span></td>}
-                        <td className="num muted">{c.seq}</td>
+                        <td className="num muted">{c?.seq ?? '—'}{t.parent_id && <span className="badge" title="Копия сделки" style={{ marginLeft: 4 }}>⧉</span>}</td>
                         <td className="nowrap">{fmtDateTime(t.entry_at)}</td>
                         <td style={{ minWidth: 160 }}><InstrumentLabel i={t.instrument} sub={t.currency !== ccy ? t.currency : t.instrument?.exchange ?? undefined} /></td>
                         <td><DirBadge d={t.direction} /></td>
                         <td className="small clip" title={t.setup ?? ''}>{t.setup ?? <span className="muted">—</span>}</td>
                         <td><GradeBadge g={t.grade} />{t.risk_mismatch && <span title="Риск не соответствует оценке" className="badge badge-warn" style={{ marginLeft: 4 }}>!</span>}</td>
+                        <td className="small">{t.timeframe ?? <span className="muted">—</span>}</td>
+                        <td className="small nowrap">{fmtDuration(t.duration_min)}</td>
                         <td>{t.tags.map((x) => <span key={x} className="badge badge-blue" style={{ marginRight: 4 }}>#{x}</span>)}</td>
                         <td className="r num">{pct(t.risk_pct, 1)}</td>
-                        <td className="r"><PnlBadge v={c.net_base} ccy={combined ? ccy : t.account?.base_currency ?? ccy} /></td>
-                        <td className="r"><RBadge v={c.r} /></td>
-                        <td className="r"><RetBadge v={c.ret} /></td>
+                        {c ? (
+                          <>
+                            <td className="r"><PnlBadge v={c.net_base} ccy={combined ? ccy : t.account?.base_currency ?? ccy} /></td>
+                            <td className="r"><RBadge v={c.r} /></td>
+                            <td className="r"><RetBadge v={c.ret} /></td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="r"><StatusBadge t={t} /></td>
+                            <td className="r small muted">{t.potential_r != null ? `упущено ${rMult(t.potential_r)}` : '—'}</td>
+                            <td className="r muted">—</td>
+                          </>
+                        )}
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="mini-thumbs">
                             {shots.slice(0, 3).map((m, k) => <img key={m.id} src={m.thumb_url!} alt="" onClick={() => setLb({ item: i, image: k })} />)}
@@ -177,6 +207,7 @@ export default function Trades() {
             </div>
           )}
         </div>
+        )}
         {summary.data && summary.data.trades > 0 && <SidePanel s={summary.data} />}
       </div>
       {lb && (
@@ -184,5 +215,92 @@ export default function Trades() {
           onClose={() => setLb(null)} onOpenTrade={(id) => nav(`/trades/${id}`)} />
       )}
     </>
+  )
+}
+
+
+function StatusBadge({ t }: { t: Trade }) {
+  if (t.status === 'open') return <span className="badge badge-blue">● {STATUS_RU.open}</span>
+  if (t.status === 'missed') return <span className="badge">○ {STATUS_RU.missed}</span>
+  return null
+}
+
+/** Галерея: карточки с первым скриншотом (как gallery-вид журнала в Notion). */
+function Gallery({ items, ccy, onOpen, onShots }: { items: Trade[]; ccy: Currency; onOpen: (id: number) => void; onShots: (i: number) => void }) {
+  if (!items.length) return <div className="card"><Empty>Сделок не найдено</Empty></div>
+  return (
+    <div className="gallery">
+      {items.map((t, i) => {
+        const cover = t.media.find((m) => m.url)
+        const c = t.calc
+        return (
+          <div key={t.id} className={`gcard ${c?.violation ? 'violation' : ''}`} onClick={() => onOpen(t.id)}>
+            <div className="gcover" onClick={(e) => { if (cover) { e.stopPropagation(); onShots(i) } }}>
+              {cover ? <img src={cover.thumb_url!} alt="" loading="lazy" /> : <span className="muted small">нет скриншота</span>}
+            </div>
+            <div className="gbody">
+              <div className="row"><InstrumentLabel i={t.instrument} sub={fmtDateTime(t.entry_at)} /></div>
+              <div className="row wrap" style={{ gap: 6 }}>
+                <DirBadge d={t.direction} />
+                {c ? <PnlBadge v={c.net_base} ccy={ccy} /> : <StatusBadge t={t} />}
+                {c && <RBadge v={c.r} />}
+                <GradeBadge g={t.grade} />
+              </div>
+              <div className="small muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {[t.setup, t.timeframe, ...t.executions].filter(Boolean).join(' · ') || DIRECTION_RU[t.direction]}
+              </div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Календарь месяца: P&L дня и сделки (Calendar-вид журнала в Notion). */
+function TradeCalendar({ items, ccy, onOpen }: { items: Trade[]; ccy: Currency; onOpen: (id: number) => void }) {
+  const latest = items.length ? dayjs(items[0].entry_at) : dayjs()
+  const [month, setMonth] = useState(latest.startOf('month'))
+  const byDay = new Map<string, Trade[]>()
+  for (const t of items) {
+    const k = dayjs(t.entry_at).format('YYYY-MM-DD')
+    byDay.set(k, [...(byDay.get(k) ?? []), t])
+  }
+  const start = month.startOf('week')
+  const days = Array.from({ length: 42 }, (_, i) => start.add(i, 'day'))
+  const weeks = days[35].month() === month.month() ? 6 : 5
+  const monthPnl = items.filter((t) => t.calc && dayjs(t.entry_at).isSame(month, 'month')).reduce((a, t) => a + t.calc!.net_base, 0)
+  return (
+    <div className="card">
+      <div className="card-head">
+        <button className="icon-btn" onClick={() => setMonth(month.subtract(1, 'month'))} aria-label="Предыдущий месяц"><ChevronLeft size={16} /></button>
+        <h3 style={{ textTransform: 'capitalize', minWidth: 140, textAlign: 'center' }}>{month.format('MMMM YYYY')}</h3>
+        <button className="icon-btn" onClick={() => setMonth(month.add(1, 'month'))} aria-label="Следующий месяц"><ChevronRight size={16} /></button>
+        <span className={`badge ${monthPnl > 0 ? 'badge-pos' : monthPnl < 0 ? 'badge-neg' : ''}`} style={{ marginLeft: 8 }}>{money(monthPnl, ccy, { sign: true })}</span>
+      </div>
+      <div className="cal">
+        {WEEKDAYS.map((w) => <div key={w} className="cal-h">{w}</div>)}
+        {days.slice(0, weeks * 7).map((d) => {
+          const k = d.format('YYYY-MM-DD')
+          const ts = byDay.get(k) ?? []
+          const pnl = ts.reduce((a, t) => a + (t.calc?.net_base ?? 0), 0)
+          const closed = ts.filter((t) => t.calc)
+          return (
+            <div key={k} className={`cal-d ${d.month() !== month.month() ? 'out' : ''} ${closed.length ? (pnl > 0 ? 'win' : pnl < 0 ? 'loss' : '') : ''}`}>
+              <div className="row"><span className="small muted">{d.date()}</span>
+                {closed.length > 0 && <b className={`small num ${pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : ''}`} style={{ marginLeft: 'auto' }}>{money(pnl, ccy, { sign: true, compact: true })}</b>}
+              </div>
+              {ts.slice(0, 3).map((t) => (
+                <div key={t.id} className="cal-t" onClick={() => onOpen(t.id)} title={t.comment ?? ''}>
+                  <span className={t.calc ? (t.calc.net_base > 0 ? 'pos' : t.calc.net_base < 0 ? 'neg' : '') : 'muted'}>●</span> {t.instrument?.symbol}
+                  {t.calc ? ` ${rMult(t.calc.r)}` : ` · ${STATUS_RU[t.status].toLowerCase()}`}
+                </div>
+              ))}
+              {ts.length > 3 && <div className="small muted">ещё {ts.length - 3}</div>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Search } from 'lucide-react'
+import { Search, Star } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useToast } from '../store'
@@ -67,6 +67,12 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
   }, [open])
   useEffect(() => setHl(0), [q, type])
 
+  const toggleFav = async (i: Instrument) => {
+    if (!i.id) return
+    await api.post(`/api/instruments/${i.id}/favorite`)
+    res.refetch()
+  }
+
   const pick = async (i: Instrument) => {
     try {
       const saved = i.id ? i : await api.post<Instrument>('/api/instruments', { ...i, source: 'tradingview' })
@@ -122,7 +128,7 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
             ))}
             {res.isFetching && <div className="spinner" style={{ marginLeft: 'auto' }} />}
           </div>
-          {localCount > 0 && <div className="combo-group">Мои инструменты</div>}
+          {localCount > 0 && <div className="combo-group">{res.data?.local[0]?.favorite ? 'Избранное и мои инструменты' : 'Мои инструменты'}</div>}
           {items.map((i, idx) => (
             <div key={`${i.id ?? 'r'}-${i.symbol}-${i.exchange}`}>
               {idx === localCount && (res.data?.remote.length ?? 0) > 0 && <div className="combo-group">TradingView</div>}
@@ -135,6 +141,12 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
                 <div className="meta">
                   {i.type && <span>{TYPE_RU[i.type] ?? i.type}</span>}
                   {i.currency && <span className="badge">{i.currency}</span>}
+                  {i.id && (
+                    <button type="button" className={`star ${i.favorite ? 'on' : ''}`} title={i.favorite ? 'Убрать из избранного' : 'В избранное'}
+                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); toggleFav(i) }}>
+                      <Star size={14} fill={i.favorite ? 'currentColor' : 'none'} />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

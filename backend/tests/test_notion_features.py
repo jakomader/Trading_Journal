@@ -45,6 +45,15 @@ def test_cash_flows_change_deposit_but_not_drawdown():
     assert week["start_balance"] == 10_000 and week["end_balance"] == 6_100 and week["flows"] == -5_000
 
 
+def test_combined_view_keeps_r_trade_pnl_of_own_account():
+    rub = calc.compute_ledger([t(1, datetime(2026, 1, 5), currency="RUB", result_r=2.0, risk_pct=0.02)],
+                              calc.CalcSettings(initial_deposit=100_000))
+    usd = calc.compute_ledger([t(2, datetime(2026, 1, 6), result_r=1.0, risk_pct=0.01)], calc.CalcSettings(initial_deposit=10_000))
+    combined = calc.combine_ledgers([(rub[0], 1.0), (usd[0], 90.0)], 100_000 + 900_000, S)
+    assert combined[0].net_base == pytest.approx(4_000) and combined[0].r == 2.0
+    assert combined[1].net_base == pytest.approx(100 * 90) and combined[1].r == 1.0
+
+
 def test_duration_and_breakdowns():
     rows = calc.compute_ledger([
         t(1, datetime(2026, 1, 5, 10), exit_at=datetime(2026, 1, 5, 12), pnl=10, timeframe="H1",

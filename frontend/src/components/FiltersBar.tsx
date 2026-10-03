@@ -3,7 +3,7 @@ import { FunnelX } from 'lucide-react'
 import dayjs from 'dayjs'
 import '../format'
 import { api } from '../api'
-import { EMPTY_FILTERS, filtersActive, useApp, type Filters } from '../store'
+import { EMPTY_FILTERS, filtersActive, useApp, useAccounts, useAttrs, type Filters } from '../store'
 import type { DictItem, Instrument } from '../types'
 import { MultiSelect } from './ui'
 
@@ -22,6 +22,9 @@ export default function FiltersBar() {
   const instruments = useQuery({ queryKey: ['instruments'], queryFn: () => api.get<Instrument[]>('/api/instruments') })
   const setups = useQuery({ queryKey: ['setups'], queryFn: () => api.get<DictItem[]>('/api/setups') })
   const tags = useQuery({ queryKey: ['tags'], queryFn: () => api.get<DictItem[]>('/api/tags') })
+  const attrs = useAttrs()
+  const accounts = useAccounts()
+  const multiAccount = (accounts.data ?? []).filter((a) => !a.archived).length > 1
   const set = (patch: Partial<Filters>) => setFilters({ ...filters, ...patch })
 
   return (
@@ -52,11 +55,25 @@ export default function FiltersBar() {
         options={[{ value: 'long', label: 'Лонг' }, { value: 'short', label: 'Шорт' }]} />
       <MultiSelect label="Теги" value={filters.tags} onChange={(v) => set({ tags: v })}
         options={(tags.data ?? []).map((t) => ({ value: t.name, label: `#${t.name}` }))} />
+      <MultiSelect label="ТФ" value={filters.timeframes} onChange={(v) => set({ timeframes: v })}
+        options={(attrs.data?.timeframe ?? []).map((t) => ({ value: t.name, label: t.name }))} />
+      <MultiSelect label="Стиль" value={filters.styles} onChange={(v) => set({ styles: v })}
+        options={(attrs.data?.style ?? []).map((t) => ({ value: t.name, label: t.name }))} />
+      <MultiSelect label="Модель входа" value={filters.executions} onChange={(v) => set({ executions: v })}
+        options={(attrs.data?.execution ?? []).map((t) => ({ value: t.name, label: t.name }))} />
+      <button className={`chip ${filters.last ? 'on' : ''}`} onClick={() => set({ last: filters.last ? '' : '20' })}
+        title="Последние 20 закрытых сделок">Последние 20</button>
+      {multiAccount && (
+        <button className={`chip ${filters.copies ? 'on' : ''}`} onClick={() => set({ copies: filters.copies ? '' : 'exclude' })}
+          title="Не учитывать копии сделок на других счетах (Copy Trade)">Без копий</button>
+      )}
       <select value={filters.outcome} onChange={(e) => set({ outcome: e.target.value })} style={{ width: 130, minHeight: 32, padding: '4px 28px 4px 10px' }} aria-label="Итог">
         <option value="">Любой итог</option>
         <option value="win">Прибыль</option>
         <option value="loss">Убыток</option>
         <option value="be">БУ</option>
+        <option value="open">Открытые</option>
+        <option value="missed">Пропущенные</option>
       </select>
       <select value={filters.plan} onChange={(e) => set({ plan: e.target.value })} style={{ width: 150, minHeight: 32, padding: '4px 28px 4px 10px' }} aria-label="План">
         <option value="">План: любой</option>

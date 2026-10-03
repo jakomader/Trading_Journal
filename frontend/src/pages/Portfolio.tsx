@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Archive, ArrowLeftRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { Loading, Modal } from '../components/ui'
-import { fmtDate, money, num, pct } from '../format'
+import { ACCOUNT_STATUS_RU, fmtDate, fmtDateTime, money, num, pct, toLocalInput } from '../format'
 import { useApp, useToast } from '../store'
-import type { Account, Currency, Grade } from '../types'
+import type { Account, AccountStatus, CashFlow, Currency, Grade } from '../types'
 
 interface PortfolioResp {
   usd_rub: number
@@ -21,11 +21,16 @@ interface PortfolioResp {
 const CCYS: Currency[] = ['RUB', 'USD', 'USDT']
 const COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
 const GRADES: Grade[] = ['A+', 'A', 'B+', 'B']
+// Брокеры и проп-фирмы из шаблонов счетов THE EDGE JOURNAL
+const BROKERS = ['FTMO', 'The5%ers', 'E8 Markets', 'Seacrest Funded', 'The Funded Trader', 'FundedNext', 'Funding Pips',
+  'Blue Guardian', 'Lark Funding', 'Instant Funding', 'Maven', 'FXIFY', 'Fidelcrest', 'Spice Prop', 'Funded Masters',
+  'IC Markets', 'Binance', 'Bybit', 'WhiteBIT', 'Тинькофф Инвестиции', 'БКС', 'Финам', 'Альфа-Инвестиции', 'Сбер Инвестиции']
+const STATUSES = Object.entries(ACCOUNT_STATUS_RU) as [AccountStatus, string][]
 
 type Draft = {
   name: string; base_currency: Currency; broker: string; description: string; color: string; initial_deposit: string
   limit_day: string; limit_week: string; limit_quarter: string; near_ratio: string; goal_week: string; goal_year: string
-  grade_risk: Record<Grade, string>; archived: boolean
+  grade_risk: Record<Grade, string>; archived: boolean; status: AccountStatus
 }
 
 const p100 = (v: number) => String(+(v * 100).toFixed(6))
@@ -36,6 +41,7 @@ const toDraft = (a?: Account): Draft => ({
   near_ratio: p100(a?.near_ratio ?? 0.75), goal_week: p100(a?.goal_week ?? 0.015), goal_year: p100(a?.goal_year ?? 0.3),
   grade_risk: Object.fromEntries(GRADES.map((g) => [g, p100(a?.grade_risk?.[g] ?? { 'A+': 0.02, A: 0.015, 'B+': 0.01, B: 0.005 }[g])])) as Record<Grade, string>,
   archived: a?.archived ?? false,
+  status: a?.status ?? 'ongoing',
 })
 const num_ = (s: string) => Number(String(s).replace(',', '.'))
 
@@ -52,7 +58,7 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
       initial_deposit: num_(d.initial_deposit || '0'), limit_day: num_(d.limit_day) / 100, limit_week: num_(d.limit_week) / 100,
       limit_quarter: num_(d.limit_quarter) / 100, near_ratio: num_(d.near_ratio) / 100, goal_week: num_(d.goal_week) / 100,
       goal_year: num_(d.goal_year) / 100, grade_risk: Object.fromEntries(GRADES.map((g) => [g, num_(d.grade_risk[g]) / 100])),
-      archived: d.archived,
+      archived: d.archived, status: d.status,
     }
     try {
       const saved = account ? await api.put<Account>(`/api/accounts/${account.id}`, body) : await api.post<Account>('/api/accounts', body)
@@ -75,7 +81,8 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
     <Modal title={account ? `Счёт «${account.name}»` : 'Новый счёт'} onClose={onClose} wide>
       <div className="form-grid">
         <div className="field span-2"><label>Название</label><input value={d.name} onChange={(e) => set({ name: e.target.value })} autoFocus placeholder="Например: Bybit USDT" /></div>
-        <div className="field"><label>Брокер / биржа</label><input value={d.broker} onChange={(e) => set({ broker: e.target.value })} /></div>
+        <div className="field"><label>Брокер / биржа / проп</label><input list="brokers" value={d.broker} onChange={(e) => set({ broker: e.target.value })} />
+          <datalist id="brokers">{BROKERS.map((b) => <option key={b} value={b} />)}</datalist></div>
         <div className="field">
           <label>Цвет</label>
           <div className="row">{COLORS.map((c) => <button key={c} type="button" onClick={() => set({ color: c })} aria-label={c}
@@ -87,7 +94,11 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
           <span className="help">в ней считаются баланс, R и лимиты</span>
         </div>
         <div className="field"><label>Начальный депозит, {d.base_currency}</label><input inputMode="decimal" value={d.initial_deposit} onChange={(e) => set({ initial_deposit: e.target.value })} /></div>
-        <div className="field span-2"><label>Описание</label><input value={d.description} onChange={(e) => set({ description: e.target.value })} /></div>
+        <div className="field"><label>Статус</label>
+          <select value={d.status} onChange={(e) => set({ status: e.target.value as AccountStatus })}>
+            {STATUSES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select></div>
+        <div className="field"><label>Описание</label><input value={d.description} onChange={(e) => set({ description: e.target.value })} /></div>
         <div className="span-4 sep" />
         {pctField('Макс. убыток за день', 'limit_day')}
         {pctField('Макс. убыток за неделю', 'limit_week')}
@@ -122,6 +133,7 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
 export default function Portfolio() {
   const q = useQuery({ queryKey: ['portfolio'], queryFn: () => api.get<PortfolioResp>('/api/portfolio') })
   const [edit, setEdit] = useState<Account | 'new' | null>(null)
+  const [flows, setFlows] = useState<Account | null>(null)
   const [sp, setSp] = useSearchParams()
   const { setAccountId } = useApp()
   const nav = useNavigate()
@@ -163,13 +175,13 @@ export default function Portfolio() {
             <table className="table">
               <thead>
                 <tr><th>Счёт</th><th>Валюта</th><th className="r">Сделок</th><th className="r">Начальный депозит</th><th className="r">Баланс</th><th className="r">P&L</th><th className="r">Доходность</th>
-                  {CCYS.map((c) => <th key={c} className="r">в {c}</th>)}<th>Лимиты д/н/к</th><th /></tr>
+                  {CCYS.map((c) => <th key={c} className="r">в {c}</th>)}<th className="r">WR</th><th className="r">Макс. просадка</th><th className="r">Выплаты</th><th>Лимиты д/н/к</th><th /></tr>
               </thead>
               <tbody>
                 {d.accounts.map((a) => (
                   <tr key={a.id} className="clickable" style={{ opacity: a.archived ? 0.5 : 1 }} onClick={() => { setAccountId(a.id); nav('/') }}>
                     <td><span className="row"><i className="acc-dot" style={{ background: a.color ?? 'var(--s1)' }} /><b>{a.name}</b>{a.archived && <span className="badge"><Archive size={11} /> архив</span>}</span>
-                      {a.broker && <div className="small muted">{a.broker}</div>}</td>
+                      <div className="small muted">{[a.broker, ACCOUNT_STATUS_RU[a.status]].filter(Boolean).join(' · ')}{a.open_trades ? ` · открытых: ${a.open_trades}` : ''}</div></td>
                     <td><span className="badge">{a.base_currency}</span></td>
                     <td className="r num">{a.trades}</td>
                     <td className="r num">{money(a.initial_deposit, a.base_currency)}</td>
@@ -177,9 +189,13 @@ export default function Portfolio() {
                     <td className={`r num ${a.pnl >= 0 ? 'pos' : 'neg'}`}>{money(a.pnl, a.base_currency, { sign: true })}</td>
                     <td className={`r num ${a.return >= 0 ? 'pos' : 'neg'}`}>{pct(a.return, 2, true)}</td>
                     {CCYS.map((c) => <td key={c} className="r num muted">{money(a.balance_in[c], c)}</td>)}
+                    <td className="r num">{pct(a.win_rate, 0)}</td>
+                    <td className="r num neg">{pct(a.max_drawdown)}</td>
+                    <td className="r num">{a.payouts ? money(a.payouts, a.base_currency) : '—'}</td>
                     <td className="small muted nowrap">{pct(a.limit_day, 1)} / {pct(a.limit_week, 1)} / {pct(a.limit_quarter, 1)}</td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div className="row">
+                        <button className="icon-btn" onClick={() => setFlows(a)} title="Пополнения, выводы, выплаты"><ArrowLeftRight size={14} /></button>
                         <button className="icon-btn" onClick={() => setEdit(a)} title="Изменить"><Pencil size={14} /></button>
                         <button className="icon-btn" onClick={() => remove(a)} title="Удалить"><Trash2 size={14} /></button>
                       </div>
@@ -193,6 +209,69 @@ export default function Portfolio() {
         </>
       )}
       {edit && <AccountModal account={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
+      {flows && <CashFlowsModal account={flows} onClose={() => setFlows(null)} />}
     </>
+  )
+}
+
+
+const FLOW_KIND = { deposit: 'Пополнение', withdrawal: 'Вывод', payout: 'Выплата (проп)' } as const
+
+/** Движения средств (Payouts в Notion): меняют баланс и базу риска, но не считаются просадкой. */
+function CashFlowsModal({ account, onClose }: { account: Account; onClose: () => void }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['cashflows', account.id], queryFn: () => api.get<CashFlow[]>(`/api/accounts/${account.id}/cashflows`) })
+  const [form, setForm] = useState({ at: toLocalInput(new Date()), kind: 'payout' as CashFlow['kind'], amount: '', comment: '' })
+  const add = async () => {
+    try {
+      await api.post(`/api/accounts/${account.id}/cashflows`, {
+        at: `${form.at}:00`, kind: form.kind, amount: Number(form.amount.replace(',', '.')), comment: form.comment || null,
+      })
+      setForm({ ...form, amount: '', comment: '' })
+      qc.invalidateQueries()
+    } catch (e) {
+      toast('error', (e as Error).message)
+    }
+  }
+  const del = async (f: CashFlow) => {
+    if (!confirm('Удалить операцию?')) return
+    await api.del(`/api/cashflows/${f.id}`)
+    qc.invalidateQueries()
+  }
+  const total = (q.data ?? []).reduce((a, f) => a + f.amount, 0)
+  return (
+    <Modal title={`Движения средств — ${account.name}`} onClose={onClose} wide>
+      <div className="form-grid" style={{ marginBottom: 12 }}>
+        <div className="field"><label>Дата</label><input type="datetime-local" value={form.at} onChange={(e) => setForm({ ...form, at: e.target.value })} /></div>
+        <div className="field"><label>Тип</label>
+          <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as CashFlow['kind'] })}>
+            {Object.entries(FLOW_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select></div>
+        <div className="field"><label>Сумма, {account.base_currency}</label><input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div>
+        <div className="field"><label>Комментарий</label><input value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} /></div>
+      </div>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <button className="btn btn-primary" onClick={add} disabled={!Number(form.amount.replace(',', '.'))}><Plus size={15} /> Добавить</button>
+        <span className="small muted">Пополнения увеличивают, выводы и выплаты уменьшают баланс и базу для риска %. Просадкой не считаются.</span>
+      </div>
+      {(q.data ?? []).length === 0 ? <div className="muted">Операций пока нет</div> : (
+        <table className="table">
+          <thead><tr><th>Дата</th><th>Тип</th><th className="r">Сумма</th><th>Комментарий</th><th /></tr></thead>
+          <tbody>
+            {q.data!.map((f) => (
+              <tr key={f.id}>
+                <td className="nowrap">{fmtDateTime(f.at)}</td>
+                <td>{FLOW_KIND[f.kind]}</td>
+                <td className={`r num ${f.amount >= 0 ? 'pos' : 'neg'}`}>{money(f.amount, account.base_currency, { sign: true })}</td>
+                <td className="small">{f.comment}</td>
+                <td className="r"><button className="icon-btn" onClick={() => del(f)} title="Удалить"><Trash2 size={13} /></button></td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr><td colSpan={2}><b>Итого</b></td><td className={`r num ${total >= 0 ? 'pos' : 'neg'}`}><b>{money(total, account.base_currency, { sign: true })}</b></td><td colSpan={2} /></tr></tfoot>
+        </table>
+      )}
+    </Modal>
   )
 }

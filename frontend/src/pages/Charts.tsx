@@ -31,6 +31,9 @@ interface ChartsData {
   by_weekday: GroupStats[]
   by_hour: GroupStats[]
   by_plan: GroupStats[]
+  by_timeframe: GroupStats[]
+  by_style: GroupStats[]
+  by_execution: GroupStats[]
   heatmap: { weekday: number; hour: number; trades: number; pnl: number; avg_r: number }[]
   limit_day: number
   goal_weeks: { label: string; start: string; return: number; goal_return: number; end_balance: number; goal_balance: number }[]
@@ -156,6 +159,15 @@ export default function Charts() {
           </ChartCard>
           <ChartCard title="По направлениям" hint={metricLabel} table={groupTable(d.by_direction, (k) => DIRECTION_RU[k as 'long'] ?? String(k))}>
             <EChart option={opts.byDirection} height={240} ariaLabel="По направлениям" />
+          </ChartCard>
+          <ChartCard title="По таймфреймам входа" hint={metricLabel} table={groupTable(d.by_timeframe, String)}>
+            <EChart option={opts.byTimeframe} height={240} ariaLabel="По таймфреймам" />
+          </ChartCard>
+          <ChartCard title="По моделям входа" hint={metricLabel} table={groupTable(d.by_execution, String)}>
+            <EChart option={opts.byExecution} height={Math.max(240, d.by_execution.length * 32)} ariaLabel="По моделям входа" />
+          </ChartCard>
+          <ChartCard title="По стилям торговли" hint={metricLabel} table={groupTable(d.by_style, String)}>
+            <EChart option={opts.byStyle} height={240} ariaLabel="По стилям" />
           </ChartCard>
           <ChartCard title="По дням недели" hint={metricLabel} table={groupTable(d.by_weekday, (k) => WEEKDAYS[Number(k)])}>
             <EChart option={opts.byWeekday} height={240} ariaLabel="По дням недели" />
@@ -421,6 +433,9 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
     byInstrument: groupBar(d.by_instrument, String, true),
     byDirection: groupBar(d.by_direction, (k) => DIRECTION_RU[k as 'long'] ?? String(k)),
     byWeekday: groupBar(d.by_weekday, (k) => WEEKDAYS[Number(k)]),
+    byTimeframe: groupBar(d.by_timeframe, (k) => (k === '—' ? 'Не указан' : String(k))),
+    byStyle: groupBar(d.by_style, (k) => (k === '—' ? 'Не указан' : String(k))),
+    byExecution: groupBar(d.by_execution, (k) => (k === '—' ? 'Не указана' : String(k)), true),
     planR: planChart('Средний R', d.by_plan.map((g) => g.avg_r), (v) => rMult(v), true),
     planWr: planChart('Win rate', d.by_plan.map((g) => g.win_rate), (v) => pct(v, 0), false),
     planPnl: planChart(`P&L, ${ccy}`, d.by_plan.map((g) => g.pnl), kfmt, true),

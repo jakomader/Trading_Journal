@@ -8,7 +8,7 @@ import FiltersBar from '../components/FiltersBar'
 import { useLimits } from '../components/Layout'
 import LimitBanner from '../components/LimitBanner'
 import { Empty, GradeBadge, Loading, Stat } from '../components/ui'
-import { money, num, pct, rMult } from '../format'
+import { fmtDuration, money, num, pct, rMult } from '../format'
 import { useAccounts, useCurrentAccount, useScopeParams } from '../store'
 import type { Summary } from '../types'
 
@@ -105,6 +105,8 @@ export default function Dashboard() {
                   <span>Средний убыток</span><span className="neg">{money(s.avg_loss, ccy)}</span>
                   <span>Лучшая сделка</span><span className="pos">{money(s.best_trade, ccy)}</span>
                   <span>Худшая сделка</span><span className="neg">{money(s.worst_trade, ccy)}</span>
+                  <span>Средний P&L в месяц</span><span className={s.avg_monthly_pnl >= 0 ? 'pos' : 'neg'}>{money(s.avg_monthly_pnl, ccy)}</span>
+                  <span>Среднее время в позиции</span><span>{fmtDuration(s.avg_duration_min)}</span>
                 </div>
               </div>
               <div className="card">
@@ -119,6 +121,9 @@ export default function Dashboard() {
                   <span>Недель с превышением</span><span className={s.weeks_limit_exceeded ? 'neg' : ''}>{s.weeks_limit_exceeded}</span>
                   <span>Кварталов с превышением</span><span className={s.quarters_limit_exceeded ? 'neg' : ''}>{s.quarters_limit_exceeded}</span>
                   <span>Сделок при превышенном лимите</span><span className={s.violations ? 'neg' : ''}>{s.violations}</span>
+                  <span>Открытых позиций</span><span>{s.open_trades}{s.open_trades ? ` · риск ${money(s.open_risk, ccy)}` : ''}</span>
+                  <span>Пропущенных сетапов</span><span>{s.missed_trades}{s.missed_trades ? ` · ${rMult(s.missed_r)}` : ''}</span>
+                  {(s.deposits > 0 || s.withdrawals > 0) && <><span>Пополнения / выводы</span><span>{money(s.deposits, ccy)} / {money(s.withdrawals, ccy)}</span></>}
                 </div>
               </div>
               <div className="card">
