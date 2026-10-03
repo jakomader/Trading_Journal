@@ -413,3 +413,12 @@ class FinPeriodGoal(Base):
     kind: Mapped[str] = mapped_column(String(8))  # week | month | quarter | year
     start: Mapped[date] = mapped_column(Date)
     target: Mapped[float] = mapped_column(Float)
+
+
+class FinMilestone(Base):
+    """Этап цели по капиталу («флажок» на пути): название и сумма капитала в рублях."""
+
+    __tablename__ = "fin_milestones"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    target: Mapped[float] = mapped_column(Float)

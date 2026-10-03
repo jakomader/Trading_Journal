@@ -319,3 +319,12 @@ class FinGoalIn(BaseModel):
     kind: PeriodKind
     start: date
     target: float | None = None  # пусто — вернуть цель по умолчанию
+
+
+class FinMilestoneIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    target: float = Field(gt=0)
+
+
+class FinMilestonesIn(BaseModel):
+    items: list[FinMilestoneIn]

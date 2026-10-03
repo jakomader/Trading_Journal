@@ -216,3 +216,17 @@ def test_import_finance_workbook_and_export(client):
     text = " ".join(str(c.value) for s in wb.worksheets for row in s.iter_rows(max_row=60) for c in row if c.value)
     assert "фьючерс" not in text.lower()
     assert wb["Неделя"]["G1"].value.startswith("Результат")
+
+
+def test_capital_milestones(client):
+    assert client.get("/api/fin/milestones").json()["total"] == 0
+    wallet(client, initial=150_000, opened="2026-01-05")
+    r = client.put("/api/fin/milestones", json={"items": [
+        {"name": "Миллион", "target": 1_000_000}, {"name": "Подушка", "target": 100_000}, {"name": "Старт", "target": 50_000}]})
+    assert r.status_code == 200, r.text
+    m = r.json()
+    assert [x["name"] for x in m["items"]] == ["Старт", "Подушка", "Миллион"]  # по возрастанию суммы
+    assert m["capital"] == 150_000 and m["done"] == 2 and m["total"] == 3
+    assert m["items"][0]["reached_at"] == "2026-01-05" and m["items"][2]["reached_at"] is None
+    assert client.put("/api/fin/milestones", json={"items": [{"name": "x", "target": 0}]}).status_code == 422
+    assert client.put("/api/fin/milestones", json={"items": []}).json()["total"] == 0

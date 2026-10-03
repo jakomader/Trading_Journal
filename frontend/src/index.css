@@ -518,6 +518,44 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .progress { height: 10px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--accent-grad, var(--accent)); border-radius: 99px; }
 
+/* Цель по капиталу: путь с флажками */
+.gp-wrap { width: 100%; }
+.gp-svg { display: block; overflow: visible; }
+.gp-road { fill: none; stroke: var(--surface-3); stroke-width: 14; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: gp-draw .9s ease-out forwards; }
+.gp-lane { fill: none; stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 2 7; stroke-linecap: round; opacity: 0; animation: gp-fade .4s .7s forwards; }
+.gp-done { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+.gp-node text { font-size: 12px; fill: var(--text-2); font-variant-numeric: tabular-nums; }
+.gp-node .gp-name { font-weight: 600; }
+.gp-node .gp-name.on { fill: var(--text); }
+.gp-node .gp-sum { font-size: 11px; fill: var(--muted); }
+.gp-start circle, .gp-dot { fill: var(--surface); stroke: var(--muted); stroke-width: 2.5; transition: fill .3s, stroke .3s; }
+.gp-pole { stroke: var(--muted); stroke-width: 2; stroke-linecap: round; transition: stroke .3s; }
+.gp-cloth { fill: var(--surface-3); stroke: var(--muted); stroke-width: 1.2; stroke-linejoin: round; transform-box: fill-box; transform-origin: left center; transition: fill .3s, stroke .3s; }
+.gp-flag.next .gp-pole { stroke: var(--accent); }
+.gp-flag.next .gp-cloth { fill: var(--accent-soft); stroke: var(--accent); animation: gp-wave 1.8s ease-in-out infinite; }
+.gp-flag.up .gp-dot { fill: var(--pos); stroke: var(--pos); }
+.gp-flag.up .gp-pole { stroke: var(--text-2); }
+.gp-flag.up .gp-cloth { fill: var(--pos); stroke: var(--pos); animation: gp-raise .6s cubic-bezier(.3, 1.6, .5, 1); }
+.gp-marker { fill: var(--accent); stroke: var(--surface); stroke-width: 3; }
+.gp-here rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
+.gp-here text { font-size: 11px; font-weight: 700; fill: var(--text); }
+.gp-me .gp-here { opacity: 0; animation: gp-fade .4s 1.4s forwards; }
+.gp-pulse { fill: var(--accent); transform-box: fill-box; transform-origin: center; animation: gp-pulse 1.8s ease-out infinite; }
+.gp-empty { display: flex; gap: 14px; align-items: center; color: var(--text-2); padding: 14px 2px 6px; }
+.gp-empty > svg { color: var(--accent); flex: none; }
+.gp-foot { margin-top: 2px; flex-wrap: wrap; }
+@keyframes gp-draw { to { stroke-dashoffset: 0; } }
+@keyframes gp-fade { to { opacity: 1; } }
+@keyframes gp-raise { from { transform: translateY(14px) scale(.25); } to { transform: none; } }
+@keyframes gp-wave { 0%, 100% { transform: none; } 50% { transform: skewY(-7deg) scaleX(.9); } }
+@keyframes gp-pulse { from { transform: scale(1); opacity: .45; } to { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .gp-road, .gp-lane, .gp-cloth, .gp-pulse, .gp-me .gp-here { animation: none !important; }
+  .gp-me .gp-here { opacity: 1; }
+  .gp-road { stroke-dashoffset: 0; }
+  .gp-lane { opacity: 1; }
+}
+
 .kv { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; font-size: 13px; }
 .kv > :nth-child(odd) { color: var(--muted); }
 .kv > :nth-child(even) { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }

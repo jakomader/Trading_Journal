@@ -15,6 +15,7 @@ from ..models import (
     FinCategory,
     FinDebt,
     FinHolding,
+    FinMilestone,
     FinOperation,
     FinPeriodGoal,
     FinRecurring,
@@ -27,6 +28,7 @@ from ..schemas import (
     FinDebtIn,
     FinGoalIn,
     FinHoldingIn,
+    FinMilestonesIn,
     FinOperationIn,
     FinRecurringIn,
     PeriodKind,
@@ -606,6 +608,36 @@ def set_goal(data: FinGoalIn, session: Session = SessionDep):
         g.target = data.target
     session.commit()
     return {"ok": True}
+
+
+def _milestones_out(session: Session) -> dict:
+    ctx = Ctx(session)
+    capital = fc.capital_parts(ctx.book, ctx.rate, None, market=True).total_rub  # как «Капитал» на главной
+    rows = session.scalars(select(FinMilestone).order_by(FinMilestone.target, FinMilestone.id)).all()
+    series = fc.capital_series(ctx.book, ctx.rate, "week", ctx.today) if rows else []
+    items = []
+    for m in rows:
+        reached = capital >= m.target
+        first = next((p["start"] for p in series if p["capital"] >= m.target), None) if reached else None
+        items.append({"id": m.id, "name": m.name, "target": m.target, "reached": reached, "reached_at": first})
+    return {"capital": capital, "start": ctx.book.start, "items": items,
+            "done": sum(1 for x in items if x["reached"]), "total": len(items)}
+
+
+@router.get("/milestones")
+def milestones(session: Session = SessionDep):
+    """Цель по капиталу: этапы-флажки, пройденные этапы и текущий капитал."""
+    return _milestones_out(session)
+
+
+@router.put("/milestones")
+def set_milestones(data: FinMilestonesIn, session: Session = SessionDep):
+    for m in session.scalars(select(FinMilestone)):
+        session.delete(m)
+    for x in data.items:
+        session.add(FinMilestone(name=x.name.strip(), target=x.target))
+    session.commit()
+    return _milestones_out(session)
 
 
 def _parts_out(session: Session, ctx: Ctx, parts: fc.CapitalParts) -> dict:

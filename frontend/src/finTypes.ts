@@ -232,3 +232,6 @@ export interface FinMeta {
   periods: Record<PeriodKind, string>
   goal_defaults: Record<PeriodKind, number>
 }
+
+export interface Milestone { id: number; name: string; target: number; reached: boolean; reached_at: string | null }
+export interface Milestones { capital: number; start: string; items: Milestone[]; done: number; total: number }
