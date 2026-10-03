@@ -34,6 +34,7 @@
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
   --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
   --good: #0ca30c; --critical: #d03b3b;
+  --on-accent: #ffffff;
 }
 
 :root[data-theme='light'] {
@@ -66,6 +67,46 @@
   --s5: #e87ba4; --s6: #008300; --s7: #4a3aa7; --s8: #e34948;
 }
 
+/* Gruvbox Dark — цвета темы monkeytype (bg #282828, main #d79921, caret #fabd2f, sub #665c54,
+   sub-alt #212121, text #ebdbb2, error #fb4934) + палитра gruvbox для поверхностей и статусов.
+   Серии графиков — нейтральные тона gruvbox, подтянутые по яркости/насыщенности (проверены валидатором
+   на #32302f и #282828: единственное предупреждение CVD — пара s4/s3, на графиках всегда есть легенда). */
+:root[data-theme='gruvbox-dark'] {
+  color-scheme: dark;
+  --bg: #282828;
+  --bg-elev: #212121;
+  --surface: #32302f;
+  --surface-2: #3c3836;
+  --surface-3: #504945;
+  --border: rgba(235, 219, 178, 0.08);
+  --border-strong: rgba(235, 219, 178, 0.17);
+  --text: #ebdbb2;
+  --text-2: #d5c4a1;
+  --muted: #a89984;
+  --accent: #d79921;
+  --accent-2: #b57614;
+  --accent-grad: linear-gradient(135deg, #fabd2f 0%, #d79921 100%);
+  --accent-soft: rgba(215, 153, 33, 0.18);
+  --on-accent: #282828;
+  --pos: #b8bb26;
+  --pos-soft: rgba(184, 187, 38, 0.16);
+  --neg: #fb4934;
+  --neg-soft: rgba(251, 73, 52, 0.16);
+  --warn: #fe8019;
+  --warn-soft: rgba(254, 128, 25, 0.16);
+  --grid: #3c3836;
+  --axis: #665c54;
+  --glow: radial-gradient(1200px 500px at 0% 100%, rgba(215, 153, 33, 0.10), transparent 60%);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --s1: #4a8cc0; --s2: #d65d0e; --s3: #4fa06a; --s4: #c0558f;
+  --s5: #c08a1a; --s6: #7a6fc4; --s7: #98971a; --s8: #14a3a0;
+  --good: #98971a; --critical: #cc241d;
+}
+:root[data-theme='gruvbox-dark'] .grade-Ap { background: rgba(131, 165, 152, .24); color: #83a598; }
+:root[data-theme='gruvbox-dark'] .grade-A { background: rgba(131, 165, 152, .14); color: #83a598; }
+:root[data-theme='gruvbox-dark'] .grade-Bp { background: rgba(211, 134, 155, .16); color: #d3869b; }
+:root[data-theme='gruvbox-dark'] .modal-bg { background: rgba(29, 32, 33, .7); }
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {
@@ -94,7 +135,7 @@ h3 { font-size: 15px; }
   padding: 16px 0; border-right: 1px solid var(--border); background: var(--bg-elev);
 }
 .sidebar .logo { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 14px;
-  background: var(--accent-grad); color: #fff; font-weight: 800; font-size: 13px; }
+  background: var(--accent-grad); color: var(--on-accent); font-weight: 800; font-size: 13px; }
 .nav-link {
   position: relative; width: 46px; height: 42px; border-radius: 12px; display: grid; place-items: center;
   color: var(--muted); transition: background .15s, color .15s;
@@ -181,7 +222,8 @@ h3 { font-size: 15px; }
 }
 .btn:hover { background: var(--surface-3); text-decoration: none; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn-primary { background: var(--accent-grad, var(--accent)); border-color: transparent; color: #fff; }
+.btn-primary { background: var(--accent-grad, var(--accent)); border-color: transparent; color: var(--on-accent); }
+.btn-primary kbd { color: inherit; border-color: currentColor; opacity: .7; }
 .btn-primary:hover { filter: brightness(1.1); background: var(--accent-grad, var(--accent)); }
 .btn-danger { color: var(--neg); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
@@ -460,3 +502,13 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .topbar-title { font-size: 15px; }
 .table tr.day-row td { background: var(--surface-2); padding: 8px 12px; font-size: 13px; }
 .clip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-picker { position: relative; }
+.theme-pop { position: absolute; left: 56px; bottom: 0; z-index: 70; min-width: 210px; padding: 6px; border-radius: 12px;
+  background: var(--surface-3); border: 1px solid var(--border-strong); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 2px; }
+.theme-opt { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 600;
+  padding: 7px 8px; border-radius: 8px; cursor: pointer; text-align: left; }
+.theme-opt:hover { background: var(--surface-2); }
+.theme-opt.on { background: var(--accent-soft); }
+.theme-sw { display: inline-flex; gap: 3px; padding: 4px; border-radius: 7px; border: 1px solid var(--border-strong); flex: none; }
+.theme-sw i { width: 9px; height: 14px; border-radius: 3px; display: block; }
+.theme-card { border: 1px solid var(--border-strong); padding: 9px 14px 9px 10px; }

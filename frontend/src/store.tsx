@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { api } from './api'
+import { themeById } from './themes'
 import type { Account, Attrs, Currency, Settings } from './types'
 
 export interface Filters {
@@ -34,8 +35,8 @@ interface AppState {
   setCurrency: (c: Currency | null) => void
   filters: Filters
   setFilters: (f: Filters) => void
-  theme: 'dark' | 'light'
-  toggleTheme: () => void
+  theme: string
+  setTheme: (id: string) => void
 }
 
 const Ctx = createContext<AppState | null>(null)
@@ -61,7 +62,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [accountId, setAccountIdState] = useState<number | null>(() => load('tj.account', null))
   const [currency, setCurrencyState] = useState<Currency | null>(() => load('tj.currency', null))
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => (document.documentElement.dataset.theme as 'dark' | 'light') || 'dark')
+  const [theme, setThemeState] = useState<string>(() => themeById(document.documentElement.dataset.theme || 'dark').id)
 
   const setAccountId = useCallback((id: number | null) => {
     setAccountIdState(id)
@@ -71,22 +72,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCurrencyState(c)
     save('tj.currency', c)
   }, [])
-  const toggleTheme = useCallback(() => {
-    setTheme((t) => {
-      const next = t === 'dark' ? 'light' : 'dark'
-      document.documentElement.dataset.theme = next
-      try {
-        localStorage.setItem('tj.theme', next)
-      } catch {
-        /* ignore */
-      }
-      return next
-    })
+  const setTheme = useCallback((id: string) => {
+    const next = themeById(id).id
+    document.documentElement.dataset.theme = next
+    setThemeState(next)
+    try {
+      localStorage.setItem('tj.theme', next) // строкой: читается скриптом в index.html до загрузки приложения
+    } catch {
+      /* приватный режим — не критично */
+    }
   }, [])
 
   const value = useMemo(
-    () => ({ accountId, setAccountId, currency, setCurrency, filters, setFilters, theme, toggleTheme }),
-    [accountId, setAccountId, currency, setCurrency, filters, theme, toggleTheme],
+    () => ({ accountId, setAccountId, currency, setCurrency, filters, setFilters, theme, setTheme }),
+    [accountId, setAccountId, currency, setCurrency, filters, theme, setTheme],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

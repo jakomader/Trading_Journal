@@ -275,7 +275,7 @@ export default function TradeForm() {
             <button type="button" className="btn" onClick={() => setCopyOpen(true)} title="Copy Trade: та же сделка на другом счёте"><Copy size={15} /> На другой счёт</button>
           )}
           {tradeId === null && <button type="button" className="btn" disabled={saving || blocked} onClick={() => submit(true)} title="Ctrl+Shift+Enter">Сохранить и ещё</button>}
-          <button type="submit" className="btn btn-primary" disabled={saving || blocked} title="Ctrl+Enter"><Save size={15} /> Сохранить <kbd style={{ color: '#dbe5ff' }}>⌘↵</kbd></button>
+          <button type="submit" className="btn btn-primary" disabled={saving || blocked} title="Ctrl+Enter"><Save size={15} /> Сохранить <kbd>⌘↵</kbd></button>
         </div>
       </div>
 

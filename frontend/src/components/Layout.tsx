@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen, BriefcaseBusiness, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileSpreadsheet, Goal, HandCoins,
-  Landmark, LayoutDashboard, List, Moon, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Sun,
+  Landmark, LayoutDashboard, List, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal,
   Wallet, WalletCards,
 } from 'lucide-react'
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import OperationModal from './fin/OperationModal'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAccounts, useApp, useCurrentAccount } from '../store'
+import { THEMES } from '../themes'
 import type { Currency, LimitsStatus } from '../types'
 
 type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean }
@@ -106,10 +107,46 @@ function AccountSwitch() {
   )
 }
 
+/** Выбор цветовой темы: всплывающий список с образцами цветов. */
+function ThemePicker() {
+  const { theme, setTheme } = useApp()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', h)
+    document.addEventListener('keydown', k)
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k) }
+  }, [open])
+  return (
+    <div className="theme-picker" ref={ref}>
+      <button className={`nav-link ${open ? 'active' : ''}`} style={{ border: 0, background: open ? undefined : 'transparent', cursor: 'pointer' }}
+        onClick={() => setOpen((o) => !o)} aria-label="Тема" aria-expanded={open}>
+        <Palette size={19} />
+        {!open && <span className="tip">Тема</span>}
+      </button>
+      {open && (
+        <div className="theme-pop" role="listbox" aria-label="Цветовая тема">
+          {THEMES.map((t) => (
+            <button key={t.id} role="option" aria-selected={theme === t.id} className={`theme-opt ${theme === t.id ? 'on' : ''}`}
+              onClick={() => { setTheme(t.id); setOpen(false) }}>
+              <span className="theme-sw" style={{ background: t.swatch[0] }}>
+                <i style={{ background: t.swatch[1] }} /><i style={{ background: t.swatch[2] }} /><i style={{ background: t.swatch[3] }} />
+              </span>
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Layout() {
   const nav = useNavigate()
   const loc = useLocation()
-  const { theme, toggleTheme } = useApp()
   const [addOp, setAddOp] = useState(false)
   const finance = isFinancePath(loc.pathname)
 
@@ -154,10 +191,7 @@ export default function Layout() {
           ))}
         </div>
         <div className="spacer" />
-        <button className="nav-link" style={{ border: 0, background: 'transparent', cursor: 'pointer' }} onClick={toggleTheme} aria-label="Тема">
-          {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
-          <span className="tip">{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>
-        </button>
+        <ThemePicker />
         <NavLink to="/fin/settings" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label="Настройки финансов">
           <SlidersHorizontal size={19} />
           <span className="tip">Настройки финансов</span>
@@ -175,11 +209,11 @@ export default function Layout() {
             <Search size={15} /> Поиск <kbd>/</kbd>
           </button>
           <button className={`btn ${finance ? 'btn-primary' : ''}`} onClick={() => setAddOp(true)} title="Новая операция (O)">
-            <Plus size={16} /> Операция <kbd style={finance ? { color: '#dbe5ff', borderColor: 'rgba(255,255,255,.35)' } : undefined}>O</kbd>
+            <Plus size={16} /> Операция <kbd>O</kbd>
           </button>
           {loc.pathname !== '/trades/new' && (
             <button className={`btn ${finance ? '' : 'btn-primary'}`} onClick={() => nav('/trades/new')} title="Новая сделка (N)">
-              <Plus size={16} /> Сделка <kbd style={finance ? undefined : { color: '#dbe5ff', borderColor: 'rgba(255,255,255,.35)' }}>N</kbd>
+              <Plus size={16} /> Сделка <kbd>N</kbd>
             </button>
           )}
         </header>

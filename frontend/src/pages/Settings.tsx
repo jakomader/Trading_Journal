@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import RichEditor from '../components/RichEditor'
 import { InstrumentLabel, Loading } from '../components/ui'
-import { useSettings, useToast } from '../store'
+import { useApp, useSettings, useToast } from '../store'
+import { THEMES } from '../themes'
 import type { Currency, DictItem, Instrument, NoteType } from '../types'
 
 function General() {
@@ -168,11 +169,31 @@ function Templates() {
   )
 }
 
+function ThemeSection() {
+  const { theme, setTheme } = useApp()
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Тема оформления</h3><span className="hint">хранится в этом браузере; также кнопка с палитрой в левом меню</span></div>
+      <div className="row wrap">
+        {THEMES.map((t) => (
+          <button key={t.id} className={`theme-opt theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => setTheme(t.id)} aria-pressed={theme === t.id}>
+            <span className="theme-sw" style={{ background: t.swatch[0] }}>
+              <i style={{ background: t.swatch[1] }} /><i style={{ background: t.swatch[2] }} /><i style={{ background: t.swatch[3] }} />
+            </span>
+            {t.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPage() {
   return (
     <>
       <div className="page-head"><h1>Настройки</h1></div>
       <div className="stack">
+        <ThemeSection />
         <General />
         <div className="grid grid-3">
           <DictEditor path="setups" title="Сетапы" withDescription />
@@ -188,12 +209,14 @@ export default function SettingsPage() {
         <div className="card small">
           <div className="card-head"><h3>Горячие клавиши</h3></div>
           <div className="kv" style={{ maxWidth: 520 }}>
+            <span>Новая операция (финансы)</span><span><kbd>O</kbd></span>
             <span>Новая сделка</span><span><kbd>N</kbd></span>
             <span>Сохранить сделку / заметку</span><span><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd></span>
             <span>Сохранить и добавить ещё</span><span><kbd>⌘/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd></span>
             <span>Вставить скриншот</span><span><kbd>Ctrl</kbd> + <kbd>V</kbd></span>
             <span>Поиск</span><span><kbd>/</kbd></span>
-            <span>Переход: дашборд / сделки / статистика / графики / лимиты / заметки</span><span><kbd>g</kbd> затем <kbd>d</kbd> <kbd>t</kbd> <kbd>s</kbd> <kbd>c</kbd> <kbd>l</kbd> <kbd>n</kbd></span>
+            <span>Переход: капитал / операции / кошельки / бюджеты / периоды</span><span><kbd>g</kbd> затем <kbd>k</kbd> <kbd>o</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>p</kbd></span>
+            <span>Переход: дашборд трейдинга / сделки / статистика / графики / лимиты / заметки</span><span><kbd>g</kbd> затем <kbd>d</kbd> <kbd>t</kbd> <kbd>s</kbd> <kbd>c</kbd> <kbd>l</kbd> <kbd>n</kbd></span>
             <span>Журнал: выбор строки / открыть / скриншоты</span><span><kbd>↑↓</kbd> <kbd>Enter</kbd> <kbd>Пробел</kbd></span>
             <span>Лайтбокс: картинки / сделки / закрыть</span><span><kbd>←→</kbd> <kbd>↑↓</kbd> <kbd>Esc</kbd></span>
           </div>

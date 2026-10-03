@@ -247,7 +247,7 @@ export default function NoteEditor() {
               <Plus size={15} /> Создать сделку
             </button>
           )}
-          <button className="btn btn-primary" onClick={save} disabled={saving}><Save size={15} /> Сохранить <kbd style={{ color: '#dbe5ff' }}>⌘S</kbd></button>
+          <button className="btn btn-primary" onClick={save} disabled={saving}><Save size={15} /> Сохранить <kbd>⌘S</kbd></button>
         </div>
       </div>
       <div className="split">
