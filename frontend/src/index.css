@@ -177,6 +177,41 @@
   --good: #79a617; --critical: #a61717;
 }
 
+/* Bybit — тёмная тема биржи (из CSS bybit.com: фон #101014, шапка/панели #17181e, линии #25282c/#333537/#404347,
+   бренд #f7a600 / наведение #ffb11a, текст #fff / #adb1b8 / #81858c, рост #20b26c, падение #ef454a).
+   Серии — валидатор на #17181e и #101014: предупреждение CVD 6.9 у пары s4/s3, легенда есть всегда. */
+:root[data-theme='bybit'] {
+  color-scheme: dark;
+  --bg: #101014;
+  --bg-elev: #0b0b0e;
+  --surface: #17181e;
+  --surface-2: #1e2026;
+  --surface-3: #25282c;
+  --border: #25282c;
+  --border-strong: #333537;
+  --text: #ffffff;
+  --text-2: #adb1b8;
+  --muted: #81858c;
+  --accent: #f7a600;
+  --accent-2: #e09600;
+  --accent-grad: linear-gradient(135deg, #ffb11a 0%, #f7a600 100%);
+  --accent-soft: rgba(247, 166, 0, 0.14);
+  --on-accent: #121214;
+  --pos: #20b26c;
+  --pos-soft: rgba(32, 178, 108, 0.14);
+  --neg: #ef454a;
+  --neg-soft: rgba(239, 69, 74, 0.14);
+  --warn: #f0831e;
+  --warn-soft: rgba(240, 131, 30, 0.15);
+  --grid: #25282c;
+  --axis: #404347;
+  --glow: none;
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  --s1: #c28200; --s2: #3d8fe0; --s3: #20a565; --s4: #c8508f;
+  --s5: #8a9a1a; --s6: #1aa3b0; --s7: #e0534f; --s8: #8a7ee8;
+  --good: #20b26c; --critical: #cc3939;
+}
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {
