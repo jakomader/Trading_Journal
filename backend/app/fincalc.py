@@ -20,6 +20,8 @@ from . import calc
 RateFn = Callable[[date, str], float]  # рублей за 1 единицу валюты на дату
 
 INCOME, EXPENSE, TRANSFER, DEBT, INVEST = "income", "expense", "transfer", "debt", "invest"
+OUTSIDE_DEPOSIT = "Трейдинг: пополнение счёта вне капитала"
+OUTSIDE_PAYOUT = "Выплата пропа"
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,7 @@ class Book:
         self.wallet_by_id = {w.id: w for w in self.wallets}
         self.debt_by_id = {d.id: d for d in self.debts}
         self.holding_by_id = {h.id: h for h in self.holdings}
+        self.trading_by_id = {t.id: t for t in self.trading}
 
     @property
     def start(self) -> date:
@@ -309,6 +312,17 @@ def flows_in(book: Book, rate: RateFn, start: datetime, end: datetime) -> dict:
             income[o.category or "Прочее"] += op_rub(o, book, rate)
         elif o.kind == EXPENSE:
             expense[o.category or "Прочее"] += op_rub(o, book, rate)
+        elif o.kind == TRANSFER and o.trading_account_id:
+            # Торговый счёт вне капитала (проп): пополнение — расход, вывод — доход
+            t = book.trading_by_id.get(o.trading_account_id)
+            if t is None or t.in_capital:
+                continue
+            if o.wallet_id is not None:
+                expense[OUTSIDE_DEPOSIT] += op_rub(o, book, rate)
+            elif o.to_wallet_id is not None:
+                w = book.wallet_by_id.get(o.to_wallet_id)
+                got = o.to_amount if o.to_amount is not None else o.amount
+                income[OUTSIDE_PAYOUT] += got * rate(o.at.date(), w.currency if w else "RUB")
     trading = 0.0
     trading_by: dict[str, float] = defaultdict(float)
     for t in book.trading:
@@ -326,37 +340,40 @@ def goal_state(actual: float, target: float) -> str:
     return calc.goal_state(actual, target)
 
 
+def period_row(book: Book, rate: RateFn, kind: str, day: date, target: float | None, custom: bool = False) -> dict:
+    """Строка периода, содержащего day."""
+    ps, pe = calc.period_bounds(kind, day)
+    start_cap = capital_at(book, rate, _start_of(ps) - timedelta(microseconds=1))
+    end_cap = capital_at(book, rate, _end_of(pe))
+    f = flows_in(book, rate, _start_of(ps), _end_of(pe))
+    income_total = sum(f["income"].values())
+    expense_total = sum(f["expense"].values())
+    result = income_total - expense_total + f["trading"]
+    item = {
+        "kind": kind, "start": ps, "end": pe, "label": calc.period_label(kind, ps),
+        "income": f["income"], "income_total": income_total, "expense": f["expense"], "expense_total": expense_total,
+        "trading": f["trading"], "trading_by": f["trading_by"], "result": result,
+        "start_capital": start_cap, "end_capital": end_cap, "other_change": end_cap - start_cap - result,
+        "return": result / start_cap if start_cap else 0.0,
+        "savings_rate": result / income_total if income_total else 0.0,
+        "goal": target, "goal_custom": custom,
+    }
+    if target is not None:
+        goal_cap = start_cap + target
+        item.update(goal_capital=goal_cap, goal_progress=end_cap / goal_cap if goal_cap else 0.0,
+                    goal_status=goal_state(end_cap, goal_cap))
+    return item
+
+
 def period_table(book: Book, rate: RateFn, kind: str, default_goal: float | None, goals: dict[date, float],
                  until: date | None = None) -> list[dict]:
     """Строки листа периода (неделя / месяц / квартал / год) от начала учёта до until (сегодня)."""
     until = until or date.today()
-    first = calc.period_bounds(kind, book.start)[0]
     out = []
-    cur = first
+    cur = calc.period_bounds(kind, book.start)[0]
     while cur <= until:
-        ps, pe = calc.period_bounds(kind, cur)
-        start_cap = capital_at(book, rate, _start_of(ps) - timedelta(microseconds=1))
-        end_cap = capital_at(book, rate, _end_of(pe))
-        f = flows_in(book, rate, _start_of(ps), _end_of(pe))
-        income_total = sum(f["income"].values())
-        expense_total = sum(f["expense"].values())
-        result = income_total - expense_total + f["trading"]
-        target = goals.get(ps, default_goal)
-        item = {
-            "kind": kind, "start": ps, "end": pe, "label": calc.period_label(kind, ps),
-            "income": f["income"], "income_total": income_total, "expense": f["expense"], "expense_total": expense_total,
-            "trading": f["trading"], "trading_by": f["trading_by"], "result": result,
-            "start_capital": start_cap, "end_capital": end_cap, "other_change": end_cap - start_cap - result,
-            "return": result / start_cap if start_cap else 0.0,
-            "savings_rate": result / income_total if income_total else 0.0,
-            "goal": target, "goal_custom": ps in goals,
-        }
-        if target is not None:
-            goal_cap = start_cap + target
-            item.update(goal_capital=goal_cap, goal_progress=end_cap / goal_cap if goal_cap else 0.0,
-                        goal_status=goal_state(end_cap, goal_cap))
-        out.append(item)
-        cur = calc.next_period_start(kind, ps)
+        out.append(period_row(book, rate, kind, cur, goals.get(cur, default_goal), cur in goals))
+        cur = calc.next_period_start(kind, cur)
     return out
 
 

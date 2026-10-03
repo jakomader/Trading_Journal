@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import calc
-from ..models import Account, CashFlow, Trade
+from ..models import Account, CashFlow, FinOperation, Trade
 from ..schemas import AccountIn, CashFlowIn
 from ..services import fx, trades as trades_svc
 from ..services import settings as settings_svc
@@ -41,6 +41,7 @@ def account_out(session: Session, a: Account, ledger: trades_svc.Ledger | None =
         "position": a.position,
         "archived": a.archived,
         "status": a.status,
+        "in_capital": a.in_capital,
         "trades": len(ledger.rows),
         "open_trades": sum(1 for t in ledger.others if t.status == "open"),
         "balance": balance,
@@ -146,15 +147,30 @@ def portfolio(session: Session = SessionDep):
 # --- Движения средств: пополнения, выводы, выплаты (Payouts в Notion) -------------------
 
 
-def cash_flow_out(f: CashFlow) -> dict:
+def cash_flow_out(f: CashFlow, linked: dict[int, int] | None = None) -> dict:
     return {"id": f.id, "account_id": f.account_id, "at": f.at, "amount": f.amount, "kind": f.kind,
-            "comment": f.comment}
+            "comment": f.comment, "fin_operation_id": (linked or {}).get(f.id)}
+
+
+def _linked_ops(session: Session) -> dict[int, int]:
+    """Движения, созданные операциями «Финансов» (перевод с/на кошелёк, выплата)."""
+    rows = session.execute(select(FinOperation.cash_flow_id, FinOperation.id).where(FinOperation.cash_flow_id.is_not(None)))
+    return dict(rows.all())
+
+
+def _editable(session: Session, f: CashFlow | None) -> CashFlow:
+    if f is None:
+        raise HTTPException(404, "Операция не найдена")
+    if f.id in _linked_ops(session):
+        raise HTTPException(409, "Движение создано операцией в разделе «Финансы» — измените или удалите его там")
+    return f
 
 
 @router.get("/accounts/{account_id}/cashflows")
 def list_cash_flows(account_id: int, session: Session = SessionDep):
     a = trades_svc.get_account(session, account_id)
-    return [cash_flow_out(f) for f in a.cash_flows]
+    linked = _linked_ops(session)
+    return [cash_flow_out(f, linked) for f in a.cash_flows]
 
 
 def _signed(data: CashFlowIn) -> float:
@@ -173,9 +189,7 @@ def add_cash_flow(account_id: int, data: CashFlowIn, session: Session = SessionD
 
 @router.put("/cashflows/{flow_id}")
 def update_cash_flow(flow_id: int, data: CashFlowIn, session: Session = SessionDep):
-    f = session.get(CashFlow, flow_id)
-    if f is None:
-        raise HTTPException(404, "Операция не найдена")
+    f = _editable(session, session.get(CashFlow, flow_id))
     f.at, f.amount, f.kind, f.comment = data.at.replace(tzinfo=None), _signed(data), data.kind, data.comment
     session.commit()
     return cash_flow_out(f)
@@ -183,8 +197,6 @@ def update_cash_flow(flow_id: int, data: CashFlowIn, session: Session = SessionD
 
 @router.delete("/cashflows/{flow_id}", status_code=204)
 def delete_cash_flow(flow_id: int, session: Session = SessionDep):
-    f = session.get(CashFlow, flow_id)
-    if f is None:
-        raise HTTPException(404, "Операция не найдена")
+    f = _editable(session, session.get(CashFlow, flow_id))
     session.delete(f)
     session.commit()

@@ -13,6 +13,12 @@ DEFAULTS: dict = {
     "default_usd_rate": 84.0,
     "rolling_window": 20,
     "display_currency": "RUB",
+    # Целевые сбережения по умолчанию для периодов личных финансов (₽), как на листе «Цели» книги
+    "fin_goal_week": 4000.0,
+    "fin_goal_month": 17000.0,
+    "fin_goal_quarter": 50000.0,
+    "fin_goal_year": 200000.0,
+    "fin_budget_near": 0.75,
 }
 
 ACCOUNT_DEFAULTS: dict = {
@@ -160,7 +166,9 @@ def set_template(session: Session, note_type: str, html: str) -> None:
 def seed_defaults(session: Session) -> None:
     """Справочники таймфреймов, стилей и моделей входа при первом запуске."""
     from ..models import TradeAttr
+    from . import finance
 
+    finance.seed(session)
     if session.query(TradeAttr).first() is not None:
         return
     for kind, names in DEFAULT_ATTRS.items():

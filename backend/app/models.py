@@ -156,7 +156,7 @@ class Trade(Base):
     entry_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     exit_at: Mapped[datetime | None] = mapped_column(DateTime)
     instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id"))
-    direction: Mapped[str | None] = mapped_column(String(8))  # long | short | None (быстрый ввод результата)
+    direction: Mapped[str] = mapped_column(String(8))  # long | short
     setup_id: Mapped[int | None] = mapped_column(ForeignKey("setups.id", ondelete="SET NULL"))
     grade: Mapped[str | None] = mapped_column(String(4))  # A+ | A | B+ | B
     currency: Mapped[str] = mapped_column(String(4), default="RUB")  # RUB | USD | USDT

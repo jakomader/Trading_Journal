@@ -115,6 +115,11 @@ class SettingsIn(BaseModel):
     default_usd_rate: float | None = Field(default=None, gt=0)
     rolling_window: int | None = Field(default=None, ge=3, le=500)
     display_currency: Currency | None = None
+    fin_goal_week: float | None = None
+    fin_goal_month: float | None = None
+    fin_goal_quarter: float | None = None
+    fin_goal_year: float | None = None
+    fin_budget_near: float | None = Field(default=None, gt=0, le=1)
 
 
 class AccountIn(BaseModel):
@@ -134,6 +139,7 @@ class AccountIn(BaseModel):
     position: int | None = None
     archived: bool | None = None
     status: AccountStatus | None = None
+    in_capital: bool | None = None
 
     @field_validator("grade_risk", mode="before")
     @classmethod
@@ -215,3 +221,101 @@ class CsvCommitIn(BaseModel):
     mapping: dict[str, str | None]
     options: dict = {}
     save_as: str | None = None
+
+
+# --- Личные финансы ------------------------------------------------------------------------------------
+
+WalletKind = Literal["card", "cash", "bank", "broker", "crypto", "other"]
+FinOpKind = Literal["income", "expense", "transfer", "debt", "invest"]
+PeriodKind = Literal["week", "month", "quarter", "year"]
+RepeatUnit = Literal["day", "week", "month", "year"]
+HoldingKind = Literal["stock", "bond", "fund", "crypto", "deposit", "other"]
+
+
+class WalletIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    kind: WalletKind = "card"
+    currency: Currency = "RUB"
+    initial_balance: float = 0.0
+    opened_at: date
+    in_capital: bool = True
+    color: str | None = None
+    position: int = 0
+    archived: bool = False
+    comment: str | None = None
+
+
+class FinCategoryIn(BaseModel):
+    kind: Literal["income", "expense"]
+    name: str = Field(min_length=1, max_length=128)
+    color: str | None = None
+    position: int = 0
+    archived: bool = False
+
+
+class FinOperationIn(BaseModel):
+    at: datetime
+    kind: FinOpKind
+    amount: float = Field(gt=0)
+    wallet_id: int | None = None
+    flow: Literal["in", "out"] | None = None
+    category_id: int | None = None
+    description: str | None = Field(default=None, max_length=255)
+    comment: str | None = None
+    to_wallet_id: int | None = None
+    to_amount: float | None = Field(default=None, gt=0)
+    trading_account_id: int | None = None
+    debt_id: int | None = None
+    holding_id: int | None = None
+    quantity: float | None = Field(default=None, ge=0)
+
+
+class FinBudgetIn(BaseModel):
+    category_id: int
+    month: date | None = None  # пусто — бюджет на каждый месяц
+    amount: float | None = Field(default=None, ge=0)  # пусто — удалить
+
+
+class FinRecurringIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    kind: Literal["income", "expense", "transfer"] = "expense"
+    amount: float = Field(gt=0)
+    wallet_id: int | None = None
+    to_wallet_id: int | None = None
+    category_id: int | None = None
+    every: int = Field(default=1, ge=1, le=366)
+    unit: RepeatUnit = "month"
+    next_date: date
+    end_date: date | None = None
+    auto_create: bool = False
+    active: bool = True
+    comment: str | None = None
+
+
+class FinDebtIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    direction: Literal["borrowed", "lent"] = "borrowed"
+    currency: Currency = "RUB"
+    initial_balance: float = 0.0
+    opened_at: date
+    due_date: date | None = None
+    interest_rate: float | None = Field(default=None, ge=0)
+    monthly_payment: float | None = Field(default=None, ge=0)
+    closed: bool = False
+    comment: str | None = None
+
+
+class FinHoldingIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    instrument_id: int | None = None
+    kind: HoldingKind = "stock"
+    currency: Currency = "RUB"
+    price: float | None = Field(default=None, ge=0)
+    archived: bool = False
+    comment: str | None = None
+
+
+class FinGoalIn(BaseModel):
+    kind: PeriodKind
+    start: date
+    target: float | None = None  # пусто — вернуть цель по умолчанию
