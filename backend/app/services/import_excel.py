@@ -1,6 +1,7 @@
 """Импорт книги Excel «Торговый журнал»: только вводимые столбцы, сопоставление по заголовкам."""
 from __future__ import annotations
 
+import html
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
@@ -12,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import calc, config
-from ..models import Account, Setup, Trade
+from ..models import Account, CashFlow, Setup, Trade
 from . import fx, instruments as instruments_svc, media as media_svc, trades as trades_svc
 from . import settings as settings_svc
 from .parsing import (
@@ -27,8 +28,10 @@ from .parsing import (
     parse_number,
     parse_percent,
     parse_tags,
+    parse_result,
     parse_time,
     row_hash,
+    split_multi,
 )
 
 JOURNAL_SHEET = "Журнал сделок"
@@ -56,12 +59,20 @@ HEADER_ALIASES: dict[str, list[str]] = {
     "comment": ["Комментарий"],
     "tags": ["Теги"],
     "screenshot_url": ["Ссылка на скрин (TradingView / файл)", "Ссылка на скрин", "Скриншот"],
+    # Дополнительные столбцы выгрузки приложения
+    "status": ["Статус"],
+    "result_r": ["Результат в R"],
+    "timeframe": ["Таймфрейм входа", "Таймфрейм"],
+    "style": ["Стиль", "Стиль торговли"],
+    "executions": ["Модели входа"],
+    "review": ["Разбор сделки"],
+    "exchange": ["Биржа"],
 }
 FIELD_RU = {
     "entry_at": "Дата", "instrument": "Инструмент", "direction": "Направление", "risk_pct": "Риск %",
     "pnl": "Результат P&L",
 }
-REQUIRED = ("entry_at", "instrument", "direction", "pnl")
+REQUIRED = ("entry_at", "instrument", "direction")
 ALIAS_INDEX = {norm_header(a): f for f, aliases in HEADER_ALIASES.items() for a in aliases}
 
 
@@ -83,6 +94,8 @@ class ParsedBook:
     params: dict
     images: dict[int, list[tuple[str, bytes]]]  # номер строки журнала → [(тип, байты)]
     sheet: str
+    account_meta: dict = field(default_factory=dict)
+    cash_flows: list[dict] = field(default_factory=list)
 
 
 def _find_sheet(wb) -> openpyxl.worksheet.worksheet.Worksheet:
@@ -105,15 +118,68 @@ def _label_params(wb) -> dict:
         "limit_quarter": ("Лимиты", "Макс. убыток за квартал"),
         "goal_week": ("Цели", "Целевая доходность в неделю"),
         "goal_year": ("Цели", "Целевая доходность в год"),
+        "base_currency": ("Дашборд", "Валюта счёта"),
+        "account_name": ("Дашборд", "Счёт"),
     }
     out = {}
     for key, (sheet, label) in labels.items():
         if sheet not in wb.sheetnames:
             continue
         for a, b in wb[sheet].iter_rows(min_row=1, max_row=80, max_col=2, values_only=True):
-            if isinstance(a, str) and a.strip().startswith(label) and isinstance(b, (int, float)):
-                out[key] = float(b)
+            if isinstance(a, str) and a.strip().startswith(label):
+                if isinstance(b, (int, float)) and not isinstance(b, bool):
+                    out[key] = float(b)
+                elif key == "base_currency" and str(b).strip().upper() in ("RUB", "USD", "USDT"):
+                    out[key] = str(b).strip().upper()
+                elif key == "account_name" and isinstance(b, str) and b.strip():
+                    out[key] = b.strip()
+                else:
+                    continue
                 break
+    return out
+
+
+def _sheet_dicts(wb, name: str) -> list[dict]:
+    """Строки листа как словари по нормализованным заголовкам первой строки."""
+    if name not in wb.sheetnames:
+        return []
+    ws = wb[name]
+    heads = [norm_header(c.value) for c in ws[1]]
+    return [dict(zip(heads, r)) for r in ws.iter_rows(min_row=2, values_only=True) if any(v is not None for v in r)]
+
+
+STATUS_BY_RU = {"не начат": "not_started", "демо": "demo", "активен": "ongoing", "live": "live",
+                "ожидает выплату": "waiting_payment"}
+FLOW_BY_RU = {"пополнение": "deposit", "вывод": "withdrawal", "выплата": "payout"}
+
+
+def _account_meta(wb, name: str | None) -> dict:
+    """Параметры счёта из листа «Счета» выгрузки приложения (брокер, статус, риски по оценкам)."""
+    rows = _sheet_dicts(wb, "Счета")
+    row = next((r for r in rows if name and str(r.get("счет") or "") == name), None)
+    if row is None:
+        return {}
+    meta = {"broker": row.get("брокер/проп"), "description": row.get("описание"),
+            "status": STATUS_BY_RU.get(str(row.get("статус") or "").lower()),
+            "near_ratio": row.get("близкоклимитуот")}
+    risks = {g: row.get(f"риск{g.lower()}") for g in ("A+", "A", "B+", "B")}
+    if all(isinstance(v, (int, float)) for v in risks.values()):
+        meta["grade_risk"] = {k: float(v) for k, v in risks.items()}
+    return {k: v for k, v in meta.items() if v is not None}
+
+
+def _cash_flows(wb, name: str | None) -> list[dict]:
+    """Движения средств из листа «Движения средств» (только выбранного счёта, если их несколько)."""
+    rows = _sheet_dicts(wb, "Движения средств")
+    names = {str(r.get("счет")) for r in rows}
+    out = []
+    for r in rows:
+        if len(names) > 1 and str(r.get("счет")) != name:
+            continue
+        at, amount = r.get("дата"), r.get("сумма")
+        kind = FLOW_BY_RU.get(str(r.get("тип") or "").lower())
+        if isinstance(at, datetime) and isinstance(amount, (int, float)) and kind:
+            out.append({"at": at, "amount": float(amount), "kind": kind, "comment": r.get("комментарий")})
     return out
 
 
@@ -193,6 +259,16 @@ def parse_workbook(path: Path) -> ParsedBook:
         for f in ("entry_price", "exit_price", "stop_loss", "volume", "pnl", "commission"):
             d[f] = take(f, parse_number)
         d["plan_followed"] = take("plan_followed", parse_bool)
+        st = take("status", parse_result)
+        d["status"] = st[0] if st else "closed"
+        d["result_r"] = take("result_r", parse_number)
+        d["timeframe"] = str(get("timeframe")).strip() if not is_blank(get("timeframe")) else None
+        d["style"] = str(get("style")).strip() if not is_blank(get("style")) else None
+        d["executions"] = split_multi(get("executions"))
+        rv = get("review")
+        d["review"] = str(rv) if not is_blank(rv) else None
+        ex = get("exchange")
+        d["exchange"] = str(ex).strip() if not is_blank(ex) else None
         d["comment"] = str(get("comment")).strip() if not is_blank(get("comment")) else None
         d["tags"] = parse_tags(get("tags"))
         url = get("screenshot_url")
@@ -201,6 +277,11 @@ def parse_workbook(path: Path) -> ParsedBook:
         for f in REQUIRED:
             if d.get(f) in (None, "") and not any(e.startswith(columns.get(f, f)) for e in pr.errors):
                 pr.errors.append(f"{FIELD_RU.get(f, f)}: пусто")
+        if d["status"] == "closed" and d.get("pnl") is None and d.get("result_r") is None \
+                and not any(e.startswith(columns.get("pnl", "pnl")) for e in pr.errors):
+            pr.errors.append("Результат P&L: пусто")
+        if d.get("pnl") is None:
+            d["pnl"] = 0.0
         if d.get("risk_pct") is None:
             d["risk_pct"] = 0.0
             pr.warnings.append("Риск % не указан — R будет 0")
@@ -213,7 +294,9 @@ def parse_workbook(path: Path) -> ParsedBook:
             pr.hash = row_hash(d, seen[base])  # одинаковые строки в файле различаем порядковым номером
             seen[base] += 1
         rows.append(pr)
-    return ParsedBook(rows, columns, ignored, params, _images(wb, ws), ws.title)
+    name = params.get("account_name")
+    return ParsedBook(rows, columns, ignored, params, _images(wb, ws), ws.title, _account_meta(wb, name),
+                      _cash_flows(wb, name))
 
 
 # ---------------------------------------------------------------------------
@@ -283,13 +366,13 @@ def commit(session: Session, opts) -> dict:
                 if k in p:
                     setattr(account, k, p[k])
     else:
-        name = (opts.account_name or "").strip() or f"Excel-журнал {date.today():%d.%m.%Y}"
+        name = (opts.account_name or "").strip() or p.get("account_name") or f"Excel-журнал {date.today():%d.%m.%Y}"
         if session.scalar(select(Account).where(Account.name == name)):
             name = f"{name} ({uuid.uuid4().hex[:4]})"
         defaults = settings_svc.ACCOUNT_DEFAULTS
         account = Account(
             name=name,
-            base_currency="RUB",
+            base_currency=p.get("base_currency", "RUB"),
             initial_deposit=p.get("initial_deposit", defaults["initial_deposit"]),
             limit_day=p.get("limit_day", defaults["limit_day"]),
             limit_week=p.get("limit_week", defaults["limit_week"]),
@@ -299,12 +382,21 @@ def commit(session: Session, opts) -> dict:
             grade_risk=dict(defaults["grade_risk"]),
             near_ratio=defaults["near_ratio"],
         )
+        for k, v in book.account_meta.items():
+            setattr(account, k, v)
         session.add(account)
         session.flush()
         created_account = True
     if opts.apply_settings and "default_usd_rate" in p:
         settings_svc.update(session, {"default_usd_rate": p["default_usd_rate"]})
 
+    flows_added = 0
+    known = {(f.at, round(f.amount, 6)) for f in account.cash_flows}
+    for f in book.cash_flows:
+        if (f["at"], round(f["amount"], 6)) not in known:
+            session.add(CashFlow(account=account, at=f["at"], amount=f["amount"], kind=f["kind"], comment=f["comment"]))
+            known.add((f["at"], round(f["amount"], 6)))
+            flows_added += 1
     hashes = existing_hashes(session, account.id)
     valid = [r for r in book.rows if not r.errors]
     to_import = [r for r in valid if not (opts.skip_duplicates and r.hash in hashes)]
@@ -322,10 +414,10 @@ def commit(session: Session, opts) -> dict:
             fx_warning = f"Курсы ЦБ не загружены ({type(exc).__name__}) — для USD-сделок без курса взят курс по умолчанию"
 
     # Инструменты: дополняем данными TradingView (биржа, тип, логотип), если есть сеть
-    symbols = sorted({r.data["instrument"] for r in to_import})
+    symbols = sorted({(r.data["instrument"], r.data.get("exchange")) for r in to_import}, key=lambda x: (x[0], x[1] or ""))
     inst_cache = {}
-    for sym in symbols:
-        inst = trades_svc.get_or_create_instrument(session, sym, source="import")
+    for sym, exch in symbols:
+        inst = trades_svc.get_or_create_instrument(session, sym, exch, source="import")
         if not inst.logo_id:
             try:
                 found = [x for x in instruments_svc.tv_search(sym, timeout=3.0) if x["symbol"] == sym]
@@ -336,7 +428,7 @@ def commit(session: Session, opts) -> dict:
                             setattr(inst, k, meta[k])
             except Exception:
                 pass
-        inst_cache[sym] = inst
+        inst_cache[(sym, exch)] = inst
 
     errors = [{"row": r.row, "errors": r.errors} for r in book.rows if r.errors]
     imported, warnings, media_count = 0, [], 0
@@ -346,7 +438,7 @@ def commit(session: Session, opts) -> dict:
             account=account,
             entry_at=d["entry_at"],
             exit_at=d.get("exit_at"),
-            instrument=inst_cache[d["instrument"]],
+            instrument=inst_cache[(d["instrument"], d.get("exchange"))],
             direction=d["direction"],
             setup=trades_svc.get_or_create(session, Setup, d["setup"]) if d.get("setup") else None,
             grade=d.get("grade"),
@@ -363,7 +455,15 @@ def commit(session: Session, opts) -> dict:
             comment=d.get("comment"),
             source="excel",
             import_hash=r.hash,
+            status=d.get("status") or "closed",
+            result_r=d.get("result_r"),
+            timeframe=trades_svc.get_attr(session, "timeframe", d["timeframe"]) if d.get("timeframe") else None,
+            style=trades_svc.get_attr(session, "style", d["style"]) if d.get("style") else None,
         )
+        t.executions = [trades_svc.get_attr(session, "execution", x) for x in d.get("executions") or []]
+        if d.get("review"):
+            t.review_text = d["review"]
+            t.review_html = "".join(f"<p>{html.escape(line)}</p>" for line in d["review"].splitlines() if line.strip())
         t.tags = trades_svc.tags_by_names(session, d.get("tags") or [])
         from_default = False
         if opts.blank_rate == "default" and d.get("file_default_rate") and not d.get("fx_rate_manual"):
@@ -402,6 +502,7 @@ def commit(session: Session, opts) -> dict:
         "errors": errors,
         "warnings": warnings[:200],
         "media": media_count,
+        "cash_flows": flows_added,
     }
 
 

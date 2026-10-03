@@ -110,23 +110,33 @@ def _disposition(name: str) -> dict:
                                    f"filename*=UTF-8''{quote(name)}"}
 
 
-@router.get("/export/xlsx")
-def export_xlsx(sc: Scope = Depends(scope), f: trades_svc.Filters = Depends(trades_svc.filters_from_query),
-                session: Session = SessionDep):
+def _export_ctx(session: Session, sc: Scope, f: trades_svc.Filters) -> export_svc.Ctx:
+    from ..services import settings as settings_svc
+
     ledger = ledger_for(session, sc)
-    rows = trades_svc.apply_filters(ledger, f)
-    data = export_svc.build_xlsx(ledger, rows)
+    return export_svc.Ctx(
+        session=session, ledger=ledger, rows=trades_svc.apply_filters(ledger, f),
+        others=trades_svc.apply_filters_others(ledger, f), filters_text=export_svc.filters_text(f),
+        window=int(settings_svc.get_all(session)["rolling_window"]),
+    )
+
+
+@router.get("/export/xlsx")
+def export_xlsx(images: bool = True, sc: Scope = Depends(scope),
+                f: trades_svc.Filters = Depends(trades_svc.filters_from_query), session: Session = SessionDep):
+    """Полная книга: листы исходного Excel-журнала + всё из приложения. images=false — без картинок (лёгкий файл)."""
+    ctx = _export_ctx(session, sc, f)
+    data = export_svc.build_xlsx(ctx, with_images=images)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers=_disposition(_filename(ledger, "xlsx")))
+                    headers=_disposition(_filename(ctx.ledger, "xlsx")))
 
 
 @router.get("/export/csv")
 def export_csv(sc: Scope = Depends(scope), f: trades_svc.Filters = Depends(trades_svc.filters_from_query),
                session: Session = SessionDep):
-    ledger = ledger_for(session, sc)
-    rows = trades_svc.apply_filters(ledger, f)
-    return Response(export_svc.build_csv(ledger, rows), media_type="text/csv; charset=utf-8",
-                    headers=_disposition(_filename(ledger, "csv")))
+    ctx = _export_ctx(session, sc, f)
+    return Response(export_svc.build_csv(ctx), media_type="text/csv; charset=utf-8",
+                    headers=_disposition(_filename(ctx.ledger, "csv")))
 
 
 # --- Бэкапы --------------------------------------------------------------------------

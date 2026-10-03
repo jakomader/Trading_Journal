@@ -18,9 +18,17 @@ router = APIRouter(prefix="/api", tags=["Заметки"])
 
 
 def html_to_text(s: str) -> str:
-    s = re.sub(r"<(br|/p|/h\d|/li)>", "\n", s or "", flags=re.I)
-    s = re.sub(r"<[^>]+>", " ", s)
-    return re.sub(r"[ \t]+", " ", html.unescape(s)).strip()
+    """HTML заметки → читаемый текст: строки без лишних пробелов, пункты списков с «•»."""
+    s = re.sub(r"<li[^>]*>", "\n• ", s or "", flags=re.I)
+    s = re.sub(r"<(br|/p|/h\d|/li|/ul|/ol|/blockquote)[^>]*>", "\n", s, flags=re.I)
+    s = re.sub(r"<[^>]+>", "", s)
+    lines = [re.sub(r"[ \t\u00a0]+", " ", x).strip() for x in html.unescape(s).splitlines()]
+    out: list[str] = []
+    for line in lines:
+        if line in ("", "•") and (not out or out[-1] == ""):
+            continue
+        out.append("" if line == "•" else line)
+    return "\n".join(out).strip()
 
 
 def note_out(n: Note, full: bool = True) -> dict:

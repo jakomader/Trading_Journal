@@ -134,8 +134,10 @@ def parse_currency(v: object) -> str:
     s = str(v or "").strip().upper()
     if s in {"", "RUB", "RUR", "₽", "РУБ", "РУБ.", "Р"}:
         return "RUB"
-    if s in {"USD", "$", "USDT", "ДОЛЛ", "ДОЛЛАР"}:
+    if s in {"USD", "$", "ДОЛЛ", "ДОЛЛАР"}:
         return "USD"
+    if s in {"USDT", "₮", "TETHER"}:
+        return "USDT"
     raise ParseError(f"«{v}» — валюта должна быть RUB или USD")
 
 
@@ -223,6 +225,7 @@ RESULT_MAP = {
     "be": ("closed", 0.0), "breakeven": ("closed", 0.0), "бу": ("closed", 0.0),
     "missed": ("missed", None), "пропущена": ("missed", None), "пропущено": ("missed", None),
     "in progress": ("open", None), "open": ("open", None), "открыта": ("open", None),
+    "закрыта": ("closed", None), "closed": ("closed", None),
 }
 
 

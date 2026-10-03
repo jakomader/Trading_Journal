@@ -135,12 +135,12 @@ def test_exports(client, imported):
     import openpyxl
 
     wb = openpyxl.load_workbook(io.BytesIO(x.content))
-    assert {"Статистика", "Сделки", "День", "Неделя", "Месяц", "Квартал", "Год", "Лимиты"} <= set(wb.sheetnames)
-    assert wb["Сделки"].max_row == 114
+    assert {"Дашборд", "Журнал сделок", "День", "Неделя", "Месяц", "Квартал", "Год", "Лимиты"} <= set(wb.sheetnames)
+    assert wb["Журнал сделок"].max_row == 114
     c = client.get("/api/export/csv", params=p)
     assert c.content.startswith(b"\xef\xbb\xbf")
     first = c.content.decode("utf-8-sig").splitlines()[0]
-    assert first.startswith("№;Счёт;Дата входа")
+    assert first.startswith("№;Дата;День недели;Инструмент")
 
 
 def test_combined_view_and_portfolio(client):

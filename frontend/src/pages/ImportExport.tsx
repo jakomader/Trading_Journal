@@ -2,12 +2,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, Download, FileSpreadsheet, Upload } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { api, downloadUrl } from '../api'
-import { fmtDateTime, money, num, pct } from '../format'
+import { fmtDateTime, num, pct } from '../format'
 import { useAccounts, useApp, useScopeParams, useToast } from '../store'
 
 interface RowPreview { row: number; data: Record<string, unknown>; errors: string[]; warnings?: string[]; duplicate: boolean }
 interface ExcelPreview {
-  token: string; sheet: string; columns: Record<string, string>; ignored_columns: string[]; params: Record<string, number>
+  token: string; sheet: string; columns: Record<string, string>; ignored_columns: string[]; params: Record<string, number | string>
   total: number; valid: number; duplicates: number; errors: number; images: number; rows: RowPreview[]
 }
 interface Report {
@@ -24,6 +24,7 @@ interface CsvPreview {
 const PARAM_RU: Record<string, string> = {
   initial_deposit: 'Начальный депозит', default_usd_rate: 'Курс USD/RUB по умолчанию', limit_day: 'Лимит дня',
   limit_week: 'Лимит недели', limit_quarter: 'Лимит квартала', goal_week: 'Цель в неделю', goal_year: 'Цель в год',
+  base_currency: 'Валюта счёта', account_name: 'Счёт',
 }
 
 function ReportView({ r }: { r: Report }) {
@@ -147,7 +148,7 @@ function ExcelImport() {
             <div>
               <div className="small muted" style={{ marginBottom: 6 }}>Параметры из файла</div>
               <div className="kv">{Object.entries(prev.params).map(([k, v]) => (
-                <Fragment key={k}><span>{PARAM_RU[k] ?? k}</span><span>{k.startsWith('limit') || k.startsWith('goal') ? pct(v, 1) : k === 'initial_deposit' ? money(v, 'RUB') : num(v)}</span></Fragment>
+                <Fragment key={k}><span>{PARAM_RU[k] ?? k}</span><span>{typeof v !== 'number' ? String(v) : k.startsWith('limit') || k.startsWith('goal') ? pct(v, 1) : num(v)}</span></Fragment>
               ))}</div>
             </div>
           </div>
@@ -343,8 +344,14 @@ export default function ImportExport() {
         <div className="card">
           <div className="card-head"><Download size={18} /><h3>Экспорт</h3><span className="hint">текущий счёт, валюта и фильтры</span></div>
           <div className="row wrap">
-            <a className="btn btn-primary" href={downloadUrl('/api/export/xlsx', params)}><FileSpreadsheet size={15} /> Excel (.xlsx): сделки, периоды, лимиты, статистика</a>
-            <a className="btn" href={downloadUrl('/api/export/csv', params)}><Download size={15} /> CSV для русского Excel (UTF-8, «;»)</a>
+            <a className="btn btn-primary" href={downloadUrl('/api/export/xlsx', params)}><FileSpreadsheet size={15} /> Полная книга Excel (.xlsx) со скриншотами</a>
+            <a className="btn" href={downloadUrl('/api/export/xlsx', { ...params, images: 'false' })}><FileSpreadsheet size={15} /> Excel без картинок (лёгкий)</a>
+            <a className="btn" href={downloadUrl('/api/export/csv', params)}><Download size={15} /> CSV журнала (UTF-8, «;»)</a>
+          </div>
+          <div className="small muted" style={{ marginTop: 10 }}>
+            Листы как в вашей книге (Дашборд, Лимиты, Цели, Журнал сделок с теми же 42 колонками, Скрины с картинками,
+            День/Неделя/Месяц/Квартал/Год) + все поля приложения, разбивки, данные графиков, счета, движения средств, заметки,
+            справочники и курсы ЦБ. Файл можно импортировать обратно — сделки, скриншоты, параметры счёта и выплаты восстановятся.
           </div>
         </div>
         <ExcelImport />
