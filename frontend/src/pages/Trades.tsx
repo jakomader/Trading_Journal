@@ -46,6 +46,7 @@ export default function Trades() {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [focus, setFocus] = useState(0)
   const [lb, setLb] = useState<{ item: number; image: number } | null>(null)
+  const [shareCard, setShareCard] = useState<Trade | null>(null)
   const [view, setView] = useState<'table' | 'gallery' | 'calendar'>(() => {
     try { return (localStorage.getItem('tj.tradesView') as 'table') || 'table' } catch { return 'table' }
   })
@@ -164,6 +165,7 @@ export default function Trades() {
                             <button className="icon-btn" title="Открыть" onClick={() => nav(`/trades/${t.id}`)}><Eye size={15} /></button>
                             <button className="icon-btn" title="Скриншоты" disabled={!shots.length} style={{ opacity: shots.length ? 1 : 0.35 }}
                               onClick={() => setLb({ item: i, image: 0 })}><ImageIcon size={15} /></button>
+                            <button className="icon-btn" title="Карточка сделки" onClick={() => setShareCard(t)}><Share2 size={15} /></button>
                             <button className={`icon-btn ${t.plan_followed ? 'active' : ''}`} title={t.plan_followed ? 'План соблюдён' : t.plan_followed === false ? 'План нарушен' : 'Не отмечено'}
                               onClick={() => togglePlan(t)} style={{ color: t.plan_followed ? 'var(--pos)' : t.plan_followed === false ? 'var(--neg)' : undefined }}>
                               {t.plan_followed === false ? <X size={15} /> : <Check size={15} />}
@@ -211,6 +213,7 @@ export default function Trades() {
         )}
         {summary.data && summary.data.trades > 0 && <SidePanel s={summary.data} />}
       </div>
+      {shareCard && <TradeCardModal trade={shareCard} onClose={() => setShareCard(null)} />}
       {lb && (
         <Lightbox items={items.map((t) => ({ trade: t, media: t.media }))} start={lb} currency={ccy}
           onClose={() => setLb(null)} onOpenTrade={(id) => nav(`/trades/${id}`)} />
