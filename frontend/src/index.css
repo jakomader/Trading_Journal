@@ -89,7 +89,7 @@ h3 { font-size: 15px; }
 /* --- Каркас ----------------------------------------------------------------- */
 .app { display: grid; grid-template-columns: 72px 1fr; min-height: 100vh; }
 .sidebar {
-  position: sticky; top: 0; height: 100vh;
+  position: sticky; top: 0; height: 100vh; z-index: 60; /* подсказки меню поверх шапок таблиц и верхней панели, но под окнами */
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 16px 0; border-right: 1px solid var(--border); background: var(--bg-elev);
 }
@@ -102,7 +102,7 @@ h3 { font-size: 15px; }
 .nav-link:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
 .nav-link.active { color: var(--text); background: var(--surface-3); }
 .nav-link .tip {
-  position: absolute; left: 56px; white-space: nowrap; background: var(--surface-3); color: var(--text);
+  position: absolute; left: 56px; box-shadow: var(--shadow); white-space: nowrap; background: var(--surface-3); color: var(--text);
   padding: 4px 10px; border-radius: 8px; font-size: 12px; pointer-events: none; opacity: 0; transform: translateX(-4px);
   transition: .12s; z-index: 50; border: 1px solid var(--border);
 }
