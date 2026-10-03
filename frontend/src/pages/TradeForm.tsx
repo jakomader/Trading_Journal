@@ -1,0 +1,451 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, ChevronLeft, ChevronRight, Save, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { api, ApiError } from '../api'
+import InstrumentPicker from '../components/InstrumentPicker'
+import Lightbox from '../components/Lightbox'
+import MediaGallery, { uploadPending, type PendingItem } from '../components/MediaGallery'
+import { Loading, MultiSelect, TagInput } from '../components/ui'
+import { DIRECTION_RU, FX_SOURCE_RU, fmtDate, money, num, pct, rMult, toLocalInput } from '../format'
+import { useAccounts, useApp, useCurrentAccount, useToast } from '../store'
+import type { Account, Currency, DictItem, Direction, Grade, Instrument, Note, Trade } from '../types'
+
+const GRADES: Grade[] = ['A+', 'A', 'B+', 'B']
+
+interface FormState {
+  account_id: number | null
+  instrument: Instrument | null
+  direction: Direction
+  entry_at: string
+  exit_at: string
+  setup: string
+  grade: Grade | null
+  risk_pct: string
+  currency: Currency
+  fx_rate_manual: string
+  entry_price: string
+  exit_price: string
+  stop_loss: string
+  volume: string
+  pnl: string
+  commission: string
+  plan_followed: boolean | null
+  comment: string
+  tags: string[]
+  note_ids: number[]
+}
+
+interface Check {
+  blocked: boolean
+  violation: boolean
+  blocked_until: string | null
+  message: string
+}
+
+const n = (s: string): number | null => {
+  if (s.trim() === '') return null
+  const v = Number(s.replace(/\s/g, '').replace(',', '.'))
+  return Number.isFinite(v) ? v : null
+}
+const s = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v))
+
+function emptyForm(acc: Account | null): FormState {
+  return {
+    account_id: acc?.id ?? null, instrument: null, direction: 'long', entry_at: toLocalInput(new Date()), exit_at: '',
+    setup: '', grade: null, risk_pct: '', currency: acc?.base_currency ?? 'RUB', fx_rate_manual: '', entry_price: '',
+    exit_price: '', stop_loss: '', volume: '', pnl: '', commission: '', plan_followed: true, comment: '', tags: [], note_ids: [],
+  }
+}
+
+function fromTrade(t: Trade): FormState {
+  return {
+    account_id: t.account_id, instrument: t.instrument, direction: t.direction, entry_at: toLocalInput(t.entry_at),
+    exit_at: toLocalInput(t.exit_at), setup: t.setup ?? '', grade: t.grade, risk_pct: s(+(t.risk_pct * 100).toFixed(6)),
+    currency: t.currency, fx_rate_manual: s(t.fx_rate_manual), entry_price: s(t.entry_price), exit_price: s(t.exit_price),
+    stop_loss: s(t.stop_loss), volume: s(t.volume), pnl: s(t.pnl), commission: s(t.commission || null),
+    plan_followed: t.plan_followed, comment: t.comment ?? '', tags: t.tags, note_ids: t.notes.map((x) => x.id),
+  }
+}
+
+export default function TradeForm() {
+  const { id } = useParams()
+  const tradeId = id ? Number(id) : null
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const { accountId } = useApp()
+  const current = useCurrentAccount()
+  const accounts = useAccounts()
+  const activeAccounts = (accounts.data ?? []).filter((a) => !a.archived)
+
+  const trade = useQuery({ queryKey: ['trade', tradeId], queryFn: () => api.get<Trade>(`/api/trades/${tradeId}`), enabled: tradeId !== null })
+  const setups = useQuery({ queryKey: ['setups'], queryFn: () => api.get<DictItem[]>('/api/setups') })
+  const tags = useQuery({ queryKey: ['tags'], queryFn: () => api.get<DictItem[]>('/api/tags') })
+  const notes = useQuery({ queryKey: ['notes', 'all'], queryFn: () => api.get<Note[]>('/api/notes') })
+  const neighbors = useQuery({
+    queryKey: ['neighbors', tradeId, accountId],
+    queryFn: () => api.get<{ prev: number | null; next: number | null }>(`/api/trades/${tradeId}/neighbors`, { account_id: accountId ?? undefined }),
+    enabled: tradeId !== null,
+  })
+
+  const [f, setF] = useState<FormState>(() => emptyForm(current))
+  const [pending, setPending] = useState<PendingItem[]>([])
+  const [saving, setSaving] = useState(false)
+  const [errors, setErrors] = useState<string[]>([])
+  const [lightbox, setLightbox] = useState<number | null>(null)
+  const [cbr, setCbr] = useState<{ rate: number; source: string; warning: string | null } | null>(null)
+
+  useEffect(() => {
+    if (trade.data) setF(fromTrade(trade.data))
+  }, [trade.data])
+  useEffect(() => {
+    if (tradeId === null) {
+      setF(emptyForm(current ?? activeAccounts[0] ?? null))
+      setPending([])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tradeId, accounts.data])
+
+  const account = activeAccounts.find((a) => a.id === f.account_id) ?? (accounts.data ?? []).find((a) => a.id === f.account_id) ?? null
+  const set = (patch: Partial<FormState>) => setF((x) => ({ ...x, ...patch }))
+  const needsRate = account ? f.currency !== account.base_currency && (f.currency === 'RUB' || account.base_currency === 'RUB') : false
+
+  // Предпроверка лимитов
+  const entryIso = f.entry_at ? `${f.entry_at}:00` : ''
+  const check = useQuery({
+    queryKey: ['check', f.account_id, entryIso, tradeId],
+    queryFn: () => api.get<Check>('/api/trades/check', { account_id: f.account_id!, entry_at: entryIso, trade_id: tradeId ?? undefined }),
+    enabled: Boolean(f.account_id && entryIso),
+  })
+  const dateChanged = trade.data ? toLocalInput(trade.data.entry_at) !== f.entry_at || trade.data.account_id !== f.account_id : true
+  const blocked = Boolean(check.data?.blocked && dateChanged)
+
+  // Курс ЦБ на дату для подсказки
+  const entryDate = f.entry_at.slice(0, 10)
+  useEffect(() => {
+    if (!needsRate || !entryDate) { setCbr(null); return }
+    let alive = true
+    api.get<{ rate: number; source: string; warning: string | null }>('/api/fx/usd', { on: entryDate }).then((r) => alive && setCbr(r)).catch(() => {})
+    return () => { alive = false }
+  }, [needsRate, entryDate])
+
+  const riskPct = n(f.risk_pct)
+  const expected = account && f.grade ? account.grade_risk[f.grade] : null
+  const mismatch = expected !== null && riskPct !== null && Math.abs(expected * 100 - riskPct) > 1e-9
+
+  // Калькулятор риска и объёма
+  const depositBefore = trade.data?.calc?.deposit_before ?? account?.balance ?? 0
+  const usdRub = n(f.fx_rate_manual) ?? cbr?.rate ?? null
+  const rateToBase = account ? conv(f.currency, account.base_currency, usdRub) : 1
+  const riskBase = riskPct !== null ? depositBefore * (riskPct / 100) : null
+  const riskCcy = riskBase !== null && rateToBase ? riskBase / rateToBase : null
+  const entry = n(f.entry_price), stop = n(f.stop_loss), exit = n(f.exit_price), vol = n(f.volume)
+  const suggestedVolume = riskCcy !== null && entry !== null && stop !== null && entry !== stop ? riskCcy / Math.abs(entry - stop) : null
+  const pricePnl = entry !== null && exit !== null && vol !== null ? (exit - entry) * vol * (f.direction === 'long' ? 1 : -1) : null
+  const netPnl = (n(f.pnl) ?? 0) - (n(f.commission) ?? 0)
+  const previewR = riskBase ? (netPnl * rateToBase) / riskBase : null
+
+  const pickGrade = (g: Grade) => {
+    const r = account?.grade_risk[g]
+    set({ grade: g, risk_pct: r !== undefined ? String(+(r * 100).toFixed(6)) : f.risk_pct })
+  }
+
+  const pickInstrument = (i: Instrument) => {
+    const c = (i.currency ?? '').toUpperCase()
+    const ccy: Currency | null = c === 'RUB' || c === 'RUR' ? 'RUB' : c === 'USD' ? 'USD' : c === 'USDT' || c === 'USDC' ? 'USDT' : null
+    set({ instrument: i, ...(ccy ? { currency: ccy } : {}) })
+  }
+
+  const submit = async (andNew = false) => {
+    const errs: string[] = []
+    if (!f.account_id) errs.push('Выберите счёт')
+    if (!f.instrument) errs.push('Выберите инструмент')
+    if (!f.entry_at) errs.push('Укажите дату входа')
+    if (tradeId === null && !f.grade) errs.push('Укажите оценку сетапа')
+    if (riskPct === null) errs.push('Укажите риск %')
+    if (n(f.pnl) === null) errs.push('Укажите результат P&L')
+    setErrors(errs)
+    if (errs.length || blocked) return
+    const body = {
+      account_id: f.account_id, instrument_id: f.instrument!.id, direction: f.direction, entry_at: entryIso,
+      exit_at: f.exit_at ? `${f.exit_at}:00` : null, setup: f.setup || null, grade: f.grade, currency: f.currency,
+      fx_rate_manual: needsRate ? n(f.fx_rate_manual) : null, risk_pct: (riskPct ?? 0) / 100,
+      entry_price: entry, exit_price: exit, stop_loss: stop, volume: vol, pnl: n(f.pnl), commission: n(f.commission) ?? 0,
+      plan_followed: f.plan_followed, comment: f.comment || null, tags: f.tags, note_ids: f.note_ids,
+    }
+    setSaving(true)
+    try {
+      const saved = tradeId === null ? await api.post<Trade>('/api/trades', body) : await api.put<Trade>(`/api/trades/${tradeId}`, body)
+      const warnings = [...(saved.warnings ?? [])]
+      if (pending.length) warnings.push(...(await uploadPending(saved.id, pending)))
+      setPending([])
+      warnings.forEach((w) => toast('warn', w))
+      toast('ok', `Сделка сохранена: ${money(saved.calc?.net_base ?? 0, account?.base_currency ?? 'RUB', { sign: true })} · ${rMult(saved.calc?.r)}`)
+      qc.invalidateQueries()
+      if (andNew) { setF({ ...emptyForm(account), entry_at: toLocalInput(new Date()) }); nav('/trades/new') }
+      else nav(`/trades/${saved.id}`, { replace: true })
+    } catch (e) {
+      const err = e as ApiError
+      setErrors([err.message])
+      if (err.status === 423) qc.invalidateQueries({ queryKey: ['check'] })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async () => {
+    if (!tradeId || !confirm('Удалить сделку вместе со скриншотами?')) return
+    await api.del(`/api/trades/${tradeId}`)
+    qc.invalidateQueries()
+    toast('ok', 'Сделка удалена')
+    nav('/trades')
+  }
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submit(e.shiftKey) }
+      if (e.key === 'Escape' && lightbox === null && !(e.target as HTMLElement).closest('.combo')) nav(-1)
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  })
+
+  const media = trade.data?.media ?? []
+  const lbItems = useMemo(() => (trade.data ? [{ trade: trade.data, media: trade.data.media }] : []), [trade.data])
+  if (tradeId !== null && trade.isLoading) return <Loading />
+  if (!activeAccounts.length && accounts.data) {
+    return <div className="card"><p>Сначала создайте счёт.</p><button className="btn btn-primary" onClick={() => nav('/portfolio?new=1')}>Создать счёт</button></div>
+  }
+  const c = trade.data?.calc
+  const base = account?.base_currency ?? 'RUB'
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); submit() }}>
+      <div className="page-head">
+        <button type="button" className="icon-btn" onClick={() => nav('/trades')} aria-label="К журналу"><ArrowLeft size={16} /></button>
+        <h1>{tradeId === null ? 'Новая сделка' : `Сделка №${c?.seq ?? ''} · ${trade.data?.instrument?.symbol ?? ''}`}</h1>
+        {tradeId !== null && (
+          <div className="row">
+            <button type="button" className="icon-btn" disabled={!neighbors.data?.prev} onClick={() => nav(`/trades/${neighbors.data?.prev}`)} title="Предыдущая сделка"><ChevronLeft size={16} /></button>
+            <button type="button" className="icon-btn" disabled={!neighbors.data?.next} onClick={() => nav(`/trades/${neighbors.data?.next}`)} title="Следующая сделка"><ChevronRight size={16} /></button>
+          </div>
+        )}
+        <div className="actions">
+          {tradeId !== null && <button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Удалить</button>}
+          {tradeId === null && <button type="button" className="btn" disabled={saving || blocked} onClick={() => submit(true)} title="Ctrl+Shift+Enter">Сохранить и ещё</button>}
+          <button type="submit" className="btn btn-primary" disabled={saving || blocked} title="Ctrl+Enter"><Save size={15} /> Сохранить <kbd style={{ color: '#dbe5ff' }}>⌘↵</kbd></button>
+        </div>
+      </div>
+
+      {blocked && check.data && (
+        <div className="limit-banner stop" style={{ marginBottom: 16 }}>
+          <div>
+            <div className="title neg">⛔ Ввод сделки заблокирован</div>
+            <div>{check.data.message}</div>
+            <div className="small muted" style={{ marginTop: 4 }}>Сделки задним числом в прошедшие периоды вносить можно — они будут помечены как нарушение.</div>
+          </div>
+        </div>
+      )}
+      {!blocked && check.data?.violation && <div className="warn-box" style={{ marginBottom: 16 }}>⚠ {check.data.message}</div>}
+      {errors.length > 0 && <div className="err-box" style={{ marginBottom: 16 }}>{errors.map((e) => <div key={e}>{e}</div>)}</div>}
+
+      <div className="split">
+        <div className="stack">
+          <div className="card">
+            <div className="form-grid">
+              <div className="field span-2">
+                <label>Инструмент</label>
+                <InstrumentPicker value={f.instrument} onChange={pickInstrument} autoFocus={tradeId === null} />
+              </div>
+              <div className="field">
+                <label>Счёт</label>
+                <select value={f.account_id ?? ''} onChange={(e) => {
+                  const a = activeAccounts.find((x) => x.id === Number(e.target.value))
+                  set({ account_id: Number(e.target.value), ...(a && f.grade ? { risk_pct: String(+(a.grade_risk[f.grade] * 100).toFixed(6)) } : {}) })
+                }}>
+                  {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.base_currency}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>Направление</label>
+                <div className="seg">
+                  {(['long', 'short'] as Direction[]).map((d) => (
+                    <button type="button" key={d} className={`${f.direction === d ? `on ${d === 'long' ? 'pos' : 'neg'}` : ''}`} onClick={() => set({ direction: d })}>{DIRECTION_RU[d]}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="field">
+                <label>Вход: дата и время</label>
+                <input type="datetime-local" value={f.entry_at} onChange={(e) => set({ entry_at: e.target.value })} required />
+              </div>
+              <div className="field">
+                <label>Выход: дата и время</label>
+                <input type="datetime-local" value={f.exit_at} onChange={(e) => set({ exit_at: e.target.value })} />
+              </div>
+              <div className="field span-2">
+                <label>Сетап</label>
+                <input list="setups" value={f.setup} onChange={(e) => set({ setup: e.target.value })} placeholder="Выберите или введите новый" />
+                <datalist id="setups">{(setups.data ?? []).map((x) => <option key={x.id} value={x.name} />)}</datalist>
+              </div>
+              <div className="field">
+                <label>Оценка сетапа</label>
+                <div className="seg" role="radiogroup" aria-label="Оценка">
+                  {GRADES.map((g) => (
+                    <button type="button" key={g} className={f.grade === g ? 'on' : ''} onClick={() => pickGrade(g)}
+                      title={account ? `риск ${pct(account.grade_risk[g], 1)}` : ''}>{g}</button>
+                  ))}
+                </div>
+                <span className="help">C — не торгуем</span>
+              </div>
+              <div className="field">
+                <label>Риск, % от депозита</label>
+                <div className="input-suffix"><input inputMode="decimal" value={f.risk_pct} onChange={(e) => set({ risk_pct: e.target.value })} /><span>%</span></div>
+                {mismatch && <span className="err">Риск не соответствует оценке {f.grade} ({pct(expected, 1)})</span>}
+              </div>
+              <div className="field">
+                <label>Валюта сделки</label>
+                <div className="seg">
+                  {(['RUB', 'USD', 'USDT'] as Currency[]).map((x) => (
+                    <button type="button" key={x} className={f.currency === x ? 'on' : ''} onClick={() => set({ currency: x })}>{x}</button>
+                  ))}
+                </div>
+              </div>
+              {needsRate && (
+                <div className="field">
+                  <label>Курс USD/RUB</label>
+                  <input inputMode="decimal" value={f.fx_rate_manual} onChange={(e) => set({ fx_rate_manual: e.target.value })}
+                    placeholder={cbr ? `ЦБ: ${num(cbr.rate, 4)}` : 'курс ЦБ на дату'} />
+                  <span className="help">{f.fx_rate_manual ? 'введён вручную' : cbr?.warning ?? (cbr ? `пусто — курс ЦБ ${num(cbr.rate, 4)}` : 'пусто — курс ЦБ на дату')}</span>
+                </div>
+              )}
+              <div className="field">
+                <label>Цена входа</label>
+                <input inputMode="decimal" value={f.entry_price} onChange={(e) => set({ entry_price: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Стоп-лосс</label>
+                <input inputMode="decimal" value={f.stop_loss} onChange={(e) => set({ stop_loss: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Цена выхода</label>
+                <input inputMode="decimal" value={f.exit_price} onChange={(e) => set({ exit_price: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Объём</label>
+                <input inputMode="decimal" value={f.volume} onChange={(e) => set({ volume: e.target.value })} />
+                {suggestedVolume !== null && (
+                  <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set({ volume: String(+suggestedVolume.toPrecision(6)) })}>
+                    по риску: {num(suggestedVolume, 4)}
+                  </button>
+                )}
+              </div>
+              <div className="field">
+                <label>Результат P&L, {f.currency}</label>
+                <input inputMode="decimal" value={f.pnl} onChange={(e) => set({ pnl: e.target.value })} />
+                {pricePnl !== null && (
+                  <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set({ pnl: String(+pricePnl.toFixed(8)) })}>
+                    из цен: {num(pricePnl, 2)}
+                  </button>
+                )}
+              </div>
+              <div className="field">
+                <label>Комиссия, {f.currency}</label>
+                <input inputMode="decimal" value={f.commission} onChange={(e) => set({ commission: e.target.value })} placeholder="0" />
+              </div>
+              <div className="field">
+                <label>Соблюдение плана</label>
+                <div className="seg">
+                  <button type="button" className={f.plan_followed === true ? 'on pos' : ''} onClick={() => set({ plan_followed: true })}>Да</button>
+                  <button type="button" className={f.plan_followed === false ? 'on neg' : ''} onClick={() => set({ plan_followed: false })}>Нет</button>
+                  <button type="button" className={f.plan_followed === null ? 'on' : ''} onClick={() => set({ plan_followed: null })}>—</button>
+                </div>
+              </div>
+              <div className="field span-2">
+                <label>Теги</label>
+                <TagInput value={f.tags} onChange={(v) => set({ tags: v })} suggestions={(tags.data ?? []).map((t) => t.name)} />
+              </div>
+              <div className="field span-2">
+                <label>Связанные заметки</label>
+                <div className="row wrap">
+                  <MultiSelect label="Заметки" value={f.note_ids.map(String)} onChange={(v) => set({ note_ids: v.map(Number) })}
+                    options={(notes.data ?? []).map((x) => ({ value: String(x.id), label: `${x.title} · ${x.type_name}` }))} />
+                  {f.note_ids.map((nid) => {
+                    const note = notes.data?.find((x) => x.id === nid)
+                    return note ? <a key={nid} className="chip" href={`/notes/${nid}`} onClick={(e) => { e.preventDefault(); nav(`/notes/${nid}`) }}>{note.title}</a> : null
+                  })}
+                </div>
+              </div>
+              <div className="field span-4">
+                <label>Комментарий</label>
+                <textarea value={f.comment} onChange={(e) => set({ comment: e.target.value })} placeholder="Почему вошёл, что пошло по плану, что нет…" />
+              </div>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-head"><h3>Скриншоты</h3><span className="hint">вход, выход, старший ТФ…</span></div>
+            <MediaGallery tradeId={tradeId} media={media} pending={pending} setPending={setPending}
+              onChanged={() => qc.invalidateQueries({ queryKey: ['trade', tradeId] })} onOpen={(i) => setLightbox(i)} />
+          </div>
+        </div>
+
+        <div className="stack">
+          <div className="card">
+            <div className="card-head"><h3>Расчёт</h3><span className="hint">в валюте счёта {base}</span></div>
+            <div className="kv">
+              <span>Депозит до сделки</span><span>{money(depositBefore, base)}</span>
+              <span>Риск в деньгах</span><span>{riskBase !== null ? money(riskBase, base) : '—'}</span>
+              {f.currency !== base && <><span>Риск в {f.currency}</span><span>{riskCcy !== null ? money(riskCcy, f.currency) : '—'}</span></>}
+              <span>Чистый P&L ({f.currency})</span><span className={netPnl >= 0 ? 'pos' : 'neg'}>{money(netPnl, f.currency)}</span>
+              {f.currency !== base && <><span>Чистый P&L ({base})</span><span className={netPnl >= 0 ? 'pos' : 'neg'}>{money(netPnl * rateToBase, base)}</span></>}
+              <span>R (предварительно)</span><span className={(previewR ?? 0) >= 0 ? 'pos' : 'neg'}>{rMult(previewR)}</span>
+            </div>
+            {c && (
+              <>
+                <div className="sep" />
+                <div className="small muted" style={{ marginBottom: 6 }}>После сохранения</div>
+                <div className="kv">
+                  <span>№ по хронологии</span><span>{c.seq}</span>
+                  <span>R</span><span className={c.r >= 0 ? 'pos' : 'neg'}>{rMult(c.r)}</span>
+                  <span>Доходность сделки</span><span className={c.ret >= 0 ? 'pos' : 'neg'}>{pct(c.ret, 2, true)}</span>
+                  <span>Депозит после</span><span>{money(c.deposit_after, base)}</span>
+                  <span>Курс расчёта</span><span>{num(trade.data!.fx_rate, 4)} <span className="muted small">({FX_SOURCE_RU[trade.data!.fx_source]})</span></span>
+                  <span>Просадка от пика</span><span className={c.drawdown < 0 ? 'neg' : ''}>{pct(c.drawdown)}</span>
+                  <span>Результат дня</span><span className={c.day_ret >= 0 ? 'pos' : 'neg'}>{pct(c.day_ret, 2, true)}</span>
+                  <span>Результат недели</span><span className={c.week_ret >= 0 ? 'pos' : 'neg'}>{pct(c.week_ret, 2, true)}</span>
+                  <span>Результат квартала</span><span className={c.quarter_ret >= 0 ? 'pos' : 'neg'}>{pct(c.quarter_ret, 2, true)}</span>
+                  <span>Лимиты после сделки</span><span>{c.limits_after.length ? <span className="neg">⛔ {c.limits_after.map((k) => ({ day: 'день', week: 'неделя', quarter: 'квартал' })[k]).join(', ')}</span> : '✅ OK'}</span>
+                  <span>При превышенном лимите</span><span>{c.violation ? <span className="neg">⛔ Да</span> : 'Нет'}</span>
+                </div>
+              </>
+            )}
+          </div>
+          {trade.data && trade.data.notes.length > 0 && (
+            <div className="card">
+              <div className="card-head"><h3>Заметки</h3></div>
+              {trade.data.notes.map((x) => <div key={x.id}><a href={`/notes/${x.id}`} onClick={(e) => { e.preventDefault(); nav(`/notes/${x.id}`) }}>{x.title}</a></div>)}
+            </div>
+          )}
+          <div className="card small muted">
+            <div><kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd> — сохранить</div>
+            <div><kbd>⌘/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> — сохранить и новая</div>
+            <div><kbd>Ctrl</kbd>+<kbd>V</kbd> — вставить скриншот</div>
+            <div><kbd>Esc</kbd> — назад</div>
+            {trade.data && <div style={{ marginTop: 6 }}>Источник: {trade.data.source === 'excel' ? 'импорт Excel' : trade.data.source === 'csv' ? 'импорт CSV' : 'вручную'} · вход {fmtDate(trade.data.entry_at)}</div>}
+          </div>
+        </div>
+      </div>
+      {lightbox !== null && (
+        <Lightbox items={lbItems} start={{ item: 0, image: lightbox }} onClose={() => setLightbox(null)} />
+      )}
+    </form>
+  )
+}
+
+function conv(src: Currency, dst: Currency, usdRub: number | null): number {
+  const usdLike = (c: Currency) => c === 'USD' || c === 'USDT'
+  if (src === dst || (usdLike(src) && usdLike(dst))) return 1
+  if (!usdRub) return 0
+  if (usdLike(src) && dst === 'RUB') return usdRub
+  return 1 / usdRub
+}
