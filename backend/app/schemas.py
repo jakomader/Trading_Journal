@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Grade = Literal["A+", "A", "B+", "B"]
 Direction = Literal["long", "short"]
-Currency = Literal["RUB", "USD"]
+Currency = Literal["RUB", "USD", "USDT"]
 MediaKind = Literal["entry", "exit", "htf", "other", "note"]
 NoteType = Literal["plan_day", "plan_week", "review_month", "review_quarter", "free"]
 
@@ -26,9 +26,11 @@ def check_grade(v):
 
 
 class TradeIn(BaseModel):
+    account_id: int
     entry_at: datetime
     exit_at: datetime | None = None
-    instrument: str = Field(min_length=1, max_length=64)
+    instrument_id: int | None = None
+    instrument: str | None = Field(default=None, max_length=64)  # тикер, если инструмента ещё нет
     direction: Direction
     setup: str | None = None
     grade: Grade | None = None
@@ -50,8 +52,8 @@ class TradeIn(BaseModel):
 
     @field_validator("instrument")
     @classmethod
-    def _instr(cls, v: str) -> str:
-        return v.strip().upper()
+    def _instr(cls, v: str | None) -> str | None:
+        return v.strip().upper() or None if v else None
 
     @field_validator("setup")
     @classmethod
@@ -100,8 +102,18 @@ class NoteRef(BaseModel):
 
 
 class SettingsIn(BaseModel):
-    initial_deposit: float | None = Field(default=None, gt=0)
     default_usd_rate: float | None = Field(default=None, gt=0)
+    rolling_window: int | None = Field(default=None, ge=3, le=500)
+    display_currency: Currency | None = None
+
+
+class AccountIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    base_currency: Currency = "RUB"
+    broker: str | None = None
+    description: str | None = None
+    color: str | None = None
+    initial_deposit: float = Field(ge=0)
     limit_day: float | None = Field(default=None, gt=0, le=1)
     limit_week: float | None = Field(default=None, gt=0, le=1)
     limit_quarter: float | None = Field(default=None, gt=0, le=1)
@@ -109,7 +121,8 @@ class SettingsIn(BaseModel):
     grade_risk: dict[Grade, float] | None = None
     goal_week: float | None = None
     goal_year: float | None = None
-    rolling_window: int | None = Field(default=None, ge=3, le=500)
+    position: int | None = None
+    archived: bool | None = None
 
     @field_validator("grade_risk", mode="before")
     @classmethod
@@ -118,6 +131,17 @@ class SettingsIn(BaseModel):
             for k in v:
                 check_grade(k)
         return v
+
+
+class InstrumentIn(BaseModel):
+    symbol: str = Field(min_length=1, max_length=64)
+    exchange: str | None = None
+    description: str | None = None
+    type: str | None = None
+    currency: str | None = None
+    logo_id: str | None = None
+    country: str | None = None
+    source: Literal["tradingview", "manual", "import"] = "manual"
 
 
 class DictItemIn(BaseModel):
@@ -147,6 +171,8 @@ class CsvMappingIn(BaseModel):
 
 class ImportCommitIn(BaseModel):
     token: str
+    account_id: int | None = None  # None — создать новый счёт из параметров файла
+    account_name: str | None = None
     blank_rate: Literal["default", "cbr"] = "default"
     apply_settings: bool = False
     skip_duplicates: bool = True
@@ -155,6 +181,7 @@ class ImportCommitIn(BaseModel):
 
 class CsvCommitIn(BaseModel):
     token: str
+    account_id: int
     mapping: dict[str, str | None]
     options: dict = {}
     save_as: str | None = None

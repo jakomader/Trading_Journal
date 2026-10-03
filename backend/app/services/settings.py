@@ -6,11 +6,18 @@ import copy
 from sqlalchemy.orm import Session
 
 from .. import calc
-from ..models import NoteTemplate, Setting
+from ..models import Account, NoteTemplate, Setting
 
+# Глобальные настройки. Депозит, лимиты, риск по оценкам и цели — у каждого счёта свои (models.Account).
 DEFAULTS: dict = {
-    "initial_deposit": 420_000.0,
     "default_usd_rate": 84.0,
+    "rolling_window": 20,
+    "display_currency": "RUB",
+}
+
+ACCOUNT_DEFAULTS: dict = {
+    "base_currency": "RUB",
+    "initial_deposit": 100_000.0,
     "limit_day": 0.03,
     "limit_week": 0.06,
     "limit_quarter": 0.12,
@@ -18,7 +25,6 @@ DEFAULTS: dict = {
     "grade_risk": {"A+": 0.02, "A": 0.015, "B+": 0.01, "B": 0.005},
     "goal_week": 0.015,
     "goal_year": 0.30,
-    "rolling_window": 20,
 }
 
 NOTE_TYPES = {
@@ -95,18 +101,16 @@ def update(session: Session, values: dict) -> dict:
     return get_all(session)
 
 
-def calc_settings(session: Session) -> calc.CalcSettings:
-    d = get_all(session)
+def calc_settings(account: Account) -> calc.CalcSettings:
     return calc.CalcSettings(
-        initial_deposit=float(d["initial_deposit"]),
-        default_usd_rate=float(d["default_usd_rate"]),
-        limit_day=float(d["limit_day"]),
-        limit_week=float(d["limit_week"]),
-        limit_quarter=float(d["limit_quarter"]),
-        near_ratio=float(d["near_ratio"]),
-        goal_week=float(d["goal_week"]),
-        goal_year=float(d["goal_year"]),
-        grade_risk={k: float(v) for k, v in d["grade_risk"].items()},
+        initial_deposit=float(account.initial_deposit),
+        limit_day=float(account.limit_day),
+        limit_week=float(account.limit_week),
+        limit_quarter=float(account.limit_quarter),
+        near_ratio=float(account.near_ratio),
+        goal_week=float(account.goal_week),
+        goal_year=float(account.goal_year),
+        grade_risk={k: float(v) for k, v in (account.grade_risk or ACCOUNT_DEFAULTS["grade_risk"]).items()},
     )
 
 

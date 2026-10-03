@@ -1,0 +1,151 @@
+"""Импорт Excel/CSV, экспорт xlsx/csv, бэкапы."""
+from __future__ import annotations
+
+from datetime import date
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import CsvMapping
+from ..schemas import CsvCommitIn, CsvMappingIn, ImportCommitIn
+from ..services import backup as backup_svc, export as export_svc, import_csv, import_excel
+from ..services import trades as trades_svc
+from ..services.parsing import ParseError
+from .deps import Scope, SessionDep, ledger_for, scope
+
+router = APIRouter(prefix="/api", tags=["Импорт и экспорт"])
+
+
+def _bad(exc: Exception) -> HTTPException:
+    return HTTPException(422, str(exc))
+
+
+# --- Excel ---------------------------------------------------------------------------
+
+
+@router.post("/import/excel/preview")
+async def excel_preview(file: UploadFile = File(...), account_id: int | None = None, session: Session = SessionDep):
+    data = await file.read()
+    token = import_excel.save_upload(data)
+    try:
+        return import_excel.preview(session, token, account_id)
+    except (ParseError, KeyError, ValueError) as exc:
+        raise _bad(exc) from None
+    except Exception as exc:  # повреждённый файл и т.п.
+        raise HTTPException(422, f"Не удалось прочитать файл: {exc}") from None
+
+
+@router.post("/import/excel/commit")
+def excel_commit(data: ImportCommitIn, session: Session = SessionDep):
+    try:
+        return import_excel.commit(session, data)
+    except (ParseError, FileNotFoundError) as exc:
+        raise _bad(exc) from None
+
+
+# --- CSV -----------------------------------------------------------------------------
+
+
+@router.post("/import/csv/preview")
+async def csv_preview(file: UploadFile = File(...), session: Session = SessionDep):
+    token = import_csv.save_upload(await file.read())
+    try:
+        return import_csv.preview(session, token)
+    except ParseError as exc:
+        raise _bad(exc) from None
+
+
+@router.post("/import/csv/dry-run")
+def csv_dry_run(data: CsvCommitIn, session: Session = SessionDep):
+    try:
+        return import_csv.dry_run(session, data.token, data.mapping, data.options, data.account_id)
+    except (ParseError, FileNotFoundError) as exc:
+        raise _bad(exc) from None
+
+
+@router.post("/import/csv/commit")
+def csv_commit(data: CsvCommitIn, session: Session = SessionDep):
+    try:
+        return import_csv.commit(session, data)
+    except (ParseError, FileNotFoundError) as exc:
+        raise _bad(exc) from None
+
+
+@router.get("/import/csv/mappings")
+def list_mappings(session: Session = SessionDep):
+    return [{"id": m.id, "name": m.name, "mapping": m.mapping}
+            for m in session.scalars(select(CsvMapping).order_by(CsvMapping.name))]
+
+
+@router.post("/import/csv/mappings", status_code=201)
+def save_mapping(data: CsvMappingIn, session: Session = SessionDep):
+    m = session.scalar(select(CsvMapping).where(CsvMapping.name == data.name)) or CsvMapping(name=data.name)
+    m.mapping = data.mapping
+    session.add(m)
+    session.commit()
+    return {"id": m.id, "name": m.name, "mapping": m.mapping}
+
+
+@router.delete("/import/csv/mappings/{mapping_id}", status_code=204)
+def delete_mapping(mapping_id: int, session: Session = SessionDep):
+    m = session.get(CsvMapping, mapping_id)
+    if m:
+        session.delete(m)
+        session.commit()
+
+
+# --- Экспорт -------------------------------------------------------------------------
+
+
+def _filename(ledger: trades_svc.Ledger, ext: str) -> str:
+    who = ledger.account.name if ledger.account and not ledger.is_combined else "Все счета"
+    return f"Торговый журнал — {who} — {date.today():%Y-%m-%d}.{ext}"
+
+
+def _disposition(name: str) -> dict:
+    return {"Content-Disposition": f"attachment; filename=\"journal.{name.rsplit('.', 1)[-1]}\"; "
+                                   f"filename*=UTF-8''{quote(name)}"}
+
+
+@router.get("/export/xlsx")
+def export_xlsx(sc: Scope = Depends(scope), f: trades_svc.Filters = Depends(trades_svc.filters_from_query),
+                session: Session = SessionDep):
+    ledger = ledger_for(session, sc)
+    rows = trades_svc.apply_filters(ledger, f)
+    data = export_svc.build_xlsx(ledger, rows)
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers=_disposition(_filename(ledger, "xlsx")))
+
+
+@router.get("/export/csv")
+def export_csv(sc: Scope = Depends(scope), f: trades_svc.Filters = Depends(trades_svc.filters_from_query),
+               session: Session = SessionDep):
+    ledger = ledger_for(session, sc)
+    rows = trades_svc.apply_filters(ledger, f)
+    return Response(export_svc.build_csv(ledger, rows), media_type="text/csv; charset=utf-8",
+                    headers=_disposition(_filename(ledger, "csv")))
+
+
+# --- Бэкапы --------------------------------------------------------------------------
+
+
+@router.post("/backup", status_code=201)
+def make_backup():
+    p = backup_svc.create_backup()
+    return {"name": p.name, "size": p.stat().st_size, "path": str(p)}
+
+
+@router.get("/backup")
+def backups():
+    return backup_svc.list_backups()
+
+
+@router.get("/backup/{name}")
+def download_backup(name: str):
+    p = backup_svc.backup_path(name)
+    if p is None:
+        raise HTTPException(404, "Бэкап не найден")
+    return FileResponse(p, media_type="application/zip", filename=p.name)
