@@ -107,6 +107,76 @@
 :root[data-theme='gruvbox-dark'] .grade-Bp { background: rgba(211, 134, 155, .16); color: #d3869b; }
 :root[data-theme='gruvbox-dark'] .modal-bg { background: rgba(29, 32, 33, .7); }
 
+/* VS Code — цвета темы monkeytype (bg #1e1e1e, main #007acc, caret #569cd6, sub #4d4d4d, sub-alt #191919,
+   text #d4d4d4, error #f44747) + поверхности Dark+. Серии — тона подсветки синтаксиса, подтянутые в полосу
+   яркости (валидатор на #252526 и #1e1e1e: предупреждение CVD 6.5 у пары s4/s3, легенда есть всегда). */
+:root[data-theme='vscode'] {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --bg-elev: #191919;
+  --surface: #252526;
+  --surface-2: #2d2d30;
+  --surface-3: #3c3c3c;
+  --border: rgba(212, 212, 212, 0.08);
+  --border-strong: rgba(212, 212, 212, 0.16);
+  --text: #d4d4d4;
+  --text-2: #bbbbbb;
+  --muted: #858585;
+  --accent: #569cd6;
+  --accent-2: #0e639c;
+  --accent-grad: linear-gradient(135deg, #1a8ad4 0%, #007acc 100%);
+  --accent-soft: rgba(0, 122, 204, 0.22);
+  --on-accent: #ffffff;
+  --pos: #89d185;
+  --pos-soft: rgba(137, 209, 133, 0.14);
+  --neg: #f44747;
+  --neg-soft: rgba(244, 71, 71, 0.15);
+  --warn: #cca700;
+  --warn-soft: rgba(204, 167, 0, 0.15);
+  --grid: #2d2d30;
+  --axis: #4d4d4d;
+  --glow: radial-gradient(1200px 500px at 0% 100%, rgba(0, 122, 204, 0.12), transparent 60%);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --s1: #3794d6; --s2: #c87a38; --s3: #2fa98c; --s4: #d65f5f;
+  --s5: #7a7fe0; --s6: #a8922a; --s7: #b863b0; --s8: #6a9a3c;
+  --good: #369432; --critical: #be1100;
+}
+
+/* Terminal — цвета темы monkeytype (bg #191a1b, main/caret #79a617, sub #48494b, sub-alt #141516,
+   text #e7eae0, error #a61717). Ошибка осветлена для текста (#a61717 оставлен как critical);
+   серии — ANSI-тона терминала (валидатор на #202122 и #191a1b: все проверки PASS). */
+:root[data-theme='terminal'] {
+  color-scheme: dark;
+  --bg: #191a1b;
+  --bg-elev: #141516;
+  --surface: #202122;
+  --surface-2: #26272a;
+  --surface-3: #313235;
+  --border: rgba(231, 234, 224, 0.07);
+  --border-strong: rgba(231, 234, 224, 0.15);
+  --text: #e7eae0;
+  --text-2: #b9bcb3;
+  --muted: #808380;
+  --accent: #79a617;
+  --accent-2: #5f8312;
+  --accent-grad: linear-gradient(135deg, #8cbf1c 0%, #79a617 100%);
+  --accent-soft: rgba(121, 166, 23, 0.18);
+  --on-accent: #191a1b;
+  --pos: #8cc21c;
+  --pos-soft: rgba(140, 194, 28, 0.14);
+  --neg: #e0504a;
+  --neg-soft: rgba(224, 80, 74, 0.15);
+  --warn: #d9a21b;
+  --warn-soft: rgba(217, 162, 27, 0.15);
+  --grid: #26272a;
+  --axis: #48494b;
+  --glow: radial-gradient(1200px 500px at 0% 100%, rgba(121, 166, 23, 0.08), transparent 60%);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  --s1: #79a617; --s2: #3e8fd0; --s3: #d0782a; --s4: #b65fc0;
+  --s5: #ad8c15; --s6: #1ea59a; --s7: #d9534f; --s8: #7c74d6;
+  --good: #79a617; --critical: #a61717;
+}
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {
@@ -250,6 +320,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field > label, .field .label { font-size: 12px; color: var(--muted); font-weight: 600; }
 .field .help { font-size: 12px; color: var(--muted); }
+.field > .btn { align-self: flex-start; }
 .field .err { font-size: 12px; color: var(--neg); }
 .form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; }
 .form-grid .span-2 { grid-column: span 2; }

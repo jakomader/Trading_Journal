@@ -53,10 +53,8 @@ function General() {
           <input inputMode="numeric" value={win} onChange={(e) => setWin(e.target.value)} />
           <span className="help">сделок для win rate / R во времени</span>
         </div>
-        <div className="field" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn btn-primary" onClick={save}><Save size={15} /> Сохранить</button>
-        </div>
       </div>
+      <div className="row" style={{ marginTop: 12 }}><button className="btn btn-primary" onClick={save}><Save size={15} /> Сохранить</button></div>
       <div className="sep" />
       <div className="row"><button className="btn btn-sm" onClick={refresh}>Перезапросить курс ЦБ</button>
         <span className="small muted">для сделок, где из-за недоступности ЦБ был взят курс по умолчанию</span></div>

@@ -11,6 +11,8 @@ export const THEMES: ThemeDef[] = [
   { id: 'dark', name: 'Тёмная', dark: true, swatch: ['#000000', '#121317', '#3987e5', '#f3f4f6'] },
   { id: 'light', name: 'Светлая', dark: false, swatch: ['#f4f5f7', '#ffffff', '#2a78d6', '#0b0b0b'] },
   { id: 'gruvbox-dark', name: 'Gruvbox Dark', dark: true, swatch: ['#282828', '#32302f', '#d79921', '#ebdbb2'] },
+  { id: 'vscode', name: 'VS Code', dark: true, swatch: ['#1e1e1e', '#252526', '#007acc', '#d4d4d4'] },
+  { id: 'terminal', name: 'Terminal', dark: true, swatch: ['#191a1b', '#202122', '#79a617', '#e7eae0'] },
 ]
 
 export const themeById = (id: string) => THEMES.find((t) => t.id === id) ?? THEMES[0]
