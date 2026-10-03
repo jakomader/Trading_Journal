@@ -340,10 +340,30 @@ def goal_state(actual: float, target: float) -> str:
     return calc.goal_state(actual, target)
 
 
+def opening_in(book: Book, rate: RateFn, ps: date, pe: date) -> float:
+    """Начальные остатки кошельков, торговых счетов и долгов, заведённых в периоде после его первого дня, ₽
+    (открытые в первый день и так входят в капитал на начало — остаток действует с начала дня открытия).
+
+    Это деньги, которые были и до начала учёта, а не сбережения периода, поэтому они относятся
+    к капиталу на начало периода — иначе новый кошелёк с остатком «выполняет» цель сам по себе."""
+    total = 0.0
+    for w in book.wallets:
+        if w.in_capital and ps < w.opened_at <= pe:
+            total += w.initial * rate(w.opened_at, w.currency)
+    for t in book.trading:
+        if t.in_capital and ps < t.start <= pe:
+            total += t.initial * rate(t.start, t.currency)
+    for d in book.debts:
+        if ps < d.opened_at <= pe:
+            total += (d.initial if d.direction == "lent" else -d.initial) * rate(d.opened_at, d.currency)
+    return total
+
+
 def period_row(book: Book, rate: RateFn, kind: str, day: date, target: float | None, custom: bool = False) -> dict:
-    """Строка периода, содержащего day."""
+    """Строка периода, содержащего day. Капитал на начало включает начальные остатки заведённого в периоде."""
     ps, pe = calc.period_bounds(kind, day)
-    start_cap = capital_at(book, rate, _start_of(ps) - timedelta(microseconds=1))
+    opening = opening_in(book, rate, ps, pe)
+    start_cap = capital_at(book, rate, _start_of(ps) - timedelta(microseconds=1)) + opening
     end_cap = capital_at(book, rate, _end_of(pe))
     f = flows_in(book, rate, _start_of(ps), _end_of(pe))
     income_total = sum(f["income"].values())
@@ -353,7 +373,7 @@ def period_row(book: Book, rate: RateFn, kind: str, day: date, target: float | N
         "kind": kind, "start": ps, "end": pe, "label": calc.period_label(kind, ps),
         "income": f["income"], "income_total": income_total, "expense": f["expense"], "expense_total": expense_total,
         "trading": f["trading"], "trading_by": f["trading_by"], "result": result,
-        "start_capital": start_cap, "end_capital": end_cap, "other_change": end_cap - start_cap - result,
+        "start_capital": start_cap, "opening": opening, "end_capital": end_cap, "other_change": end_cap - start_cap - result,
         "return": result / start_cap if start_cap else 0.0,
         "savings_rate": result / income_total if income_total else 0.0,
         "goal": target, "goal_custom": custom,

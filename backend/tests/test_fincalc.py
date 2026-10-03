@@ -163,3 +163,11 @@ def test_budgets_and_recurring():
     assert fc.occurrences(date(2026, 1, 31), 1, "month", date(2026, 5, 1)) == [
         date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 28), date(2026, 4, 28)]
     assert fc.monthly_equivalent(1200, 1, "year") == 100
+
+
+def test_wallet_opened_mid_period_is_not_savings():
+    """Новый кошелёк с остатком посреди недели — не сбережения: цель периода не «выполняется» сама."""
+    b = fc.Book(wallets=[fc.WalletIn(1, "Карта", "RUB", 20_807, date(2026, 10, 4))], ops=[])
+    p = fc.period_row(b, rub, "week", date(2026, 10, 4), 4_000)
+    assert p["opening"] == 20_807 and p["start_capital"] == 20_807 and p["other_change"] == 0
+    assert p["result"] == 0 and p["goal_status"] == "below"

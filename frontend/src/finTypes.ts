@@ -168,6 +168,7 @@ export interface PeriodRow {
   trading_by: Record<string, number>
   result: number
   start_capital: number
+  opening: number
   end_capital: number
   other_change: number
   return: number

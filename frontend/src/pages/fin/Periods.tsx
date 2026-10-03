@@ -91,8 +91,8 @@ export default function Periods() {
                         <td className="r num">{r.expense_total ? money(r.expense_total, 'RUB', { int: true }) : '—'}</td>
                         <td className={`r num ${r.trading >= 0 ? 'pos' : 'neg'}`}>{r.trading ? money(r.trading, 'RUB', { sign: true, int: true }) : '—'}</td>
                         <td className={`r num ${r.result >= 0 ? 'pos' : 'neg'}`}><b>{money(r.result, 'RUB', { sign: true, int: true })}</b></td>
-                        <td className="r num">{money(r.start_capital, 'RUB', { int: true })}</td>
-                        <td className="r num">{money(r.end_capital, 'RUB', { int: true })}{Math.abs(r.other_change) >= 1 && <div className="small muted" title="Курсовая переоценка, начальные остатки новых кошельков, долги">прочее {money(r.other_change, 'RUB', { sign: true, int: true })}</div>}</td>
+                        <td className="r num">{money(r.start_capital, 'RUB', { int: true })}{Math.abs(r.opening) >= 1 && <div className="small muted" title="Начальные остатки кошельков, счетов и долгов, заведённых в этом периоде: это не сбережения периода">вкл. новые {money(r.opening, 'RUB', { sign: true, int: true })}</div>}</td>
+                        <td className="r num">{money(r.end_capital, 'RUB', { int: true })}{Math.abs(r.other_change) >= 1 && <div className="small muted" title="Курсовая переоценка, переоценка инвестиций и прочие изменения, не вошедшие в доходы и расходы">прочее {money(r.other_change, 'RUB', { sign: true, int: true })}</div>}</td>
                         <td className={`r num ${r.return >= 0 ? 'pos' : 'neg'}`}>{pct(r.return, 2, true)}</td>
                         <td className="r num">{r.income_total ? pct(r.savings_rate, 0) : '—'}</td>
                         <td className="r"><GoalInput row={r} onSave={(v) => saveGoal(r, v)} /></td>
