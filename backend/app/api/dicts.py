@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..models import Instrument, Setup, Tag, Trade, note_tags, trade_tags
-from ..schemas import DictItemIn, InstrumentIn
+from ..models import Instrument, Setup, Tag, Trade, TradeAttr, note_tags, trade_executions, trade_tags
+from ..schemas import DictItemIn, InstrumentIn, TradeAttrIn
 from ..services import instruments as instruments_svc, trades as trades_svc
 from .deps import SessionDep
 
@@ -76,6 +76,17 @@ def delete_instrument(instrument_id: int, session: Session = SessionDep):
         raise HTTPException(409, "Инструмент используется в сделках")
     session.delete(inst)
     session.commit()
+
+
+@router.post("/instruments/{instrument_id}/favorite")
+def toggle_favorite(instrument_id: int, session: Session = SessionDep):
+    """Избранное (Watchlist в Notion): такие инструменты первыми в выборе."""
+    inst = session.get(Instrument, instrument_id)
+    if inst is None:
+        raise HTTPException(404, "Инструмент не найден")
+    inst.favorite = not inst.favorite
+    session.commit()
+    return trades_svc.instrument_out(inst)
 
 
 @router.get("/instruments/logo/{logo_id:path}")
@@ -156,3 +167,68 @@ def _tag_usage(session: Session) -> dict:
 
 _dict_routes(Setup, "setups", "Сетап", _setup_usage)
 _dict_routes(Tag, "tags", "Тег", _tag_usage)
+
+
+# --- Таймфреймы, стили, модели входа -------------------------------------------------------
+
+ATTR_KINDS = ("timeframe", "style", "execution")
+
+
+def _kind(kind: str) -> str:
+    if kind not in ATTR_KINDS:
+        raise HTTPException(404, "Неизвестный справочник")
+    return kind
+
+
+def _attr_usage(session: Session, kind: str) -> dict:
+    if kind == "execution":
+        q = select(trade_executions.c.attr_id, func.count()).group_by(trade_executions.c.attr_id)
+    else:
+        col = Trade.timeframe_id if kind == "timeframe" else Trade.style_id
+        q = select(col, func.count()).group_by(col)
+    return dict(session.execute(q).all())
+
+
+@router.get("/attrs")
+def all_attrs(session: Session = SessionDep):
+    out = {k: [] for k in ATTR_KINDS}
+    for a in session.scalars(select(TradeAttr).order_by(TradeAttr.kind, TradeAttr.position, TradeAttr.name)):
+        out.setdefault(a.kind, []).append({"id": a.id, "name": a.name})
+    return out
+
+
+@router.get("/attrs/{kind}")
+def list_attrs(kind: str, session: Session = SessionDep):
+    usage = _attr_usage(session, _kind(kind))
+    items = session.scalars(select(TradeAttr).where(TradeAttr.kind == kind).order_by(TradeAttr.position, TradeAttr.name))
+    return [{"id": a.id, "name": a.name, "usage": usage.get(a.id, 0), "description": None, "color": None} for a in items]
+
+
+@router.post("/attrs/{kind}", status_code=201)
+def create_attr(kind: str, data: TradeAttrIn, session: Session = SessionDep):
+    a = trades_svc.get_attr(session, _kind(kind), data.name)
+    session.commit()
+    return {"id": a.id, "name": a.name}
+
+
+@router.put("/attrs/{kind}/{attr_id}")
+def rename_attr(kind: str, attr_id: int, data: TradeAttrIn, session: Session = SessionDep):
+    a = session.get(TradeAttr, attr_id)
+    if a is None or a.kind != _kind(kind):
+        raise HTTPException(404, "Значение не найдено")
+    a.name = data.name.strip()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(409, "Такое значение уже есть") from None
+    return {"id": a.id, "name": a.name}
+
+
+@router.delete("/attrs/{kind}/{attr_id}", status_code=204)
+def delete_attr(kind: str, attr_id: int, session: Session = SessionDep):
+    a = session.get(TradeAttr, attr_id)
+    if a is None or a.kind != _kind(kind):
+        raise HTTPException(404, "Значение не найдено")
+    session.delete(a)
+    session.commit()

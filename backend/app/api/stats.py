@@ -32,6 +32,7 @@ def stats_summary(sc: Scope = Depends(scope), f: trades_svc.Filters = Depends(tr
     ledger = ledger_for(session, sc)
     rows = trades_svc.apply_filters(ledger, f)
     m = calc.summary(rows, ledger.settings, ledger.rows)
+    m.update(calc.others_summary(trades_svc.apply_filters_others(ledger, f), ledger.rows, ledger.settings))
     if ledger.account_ledgers:
         m.update(_limit_counts(ledger, {r.id for r in rows}))
     m["currency"] = ledger.currency

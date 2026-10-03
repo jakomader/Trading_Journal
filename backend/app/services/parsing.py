@@ -185,4 +185,64 @@ def row_hash(data: dict, occurrence: int) -> str:
         num(data.get("volume")),
         str(occurrence),
     ]
+    if data.get("account_name"):  # одна и та же сделка на разных счетах (копии) — не дубль
+        parts.append(data["account_name"].casefold())
     return hashlib.sha1("|".join(parts).encode()).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Экспорт Notion: relation-ссылки, диапазоны дат, Result, RR/PnL
+# ---------------------------------------------------------------------------
+
+_NOTION_LINK = re.compile(r"\s*\((?:https?://)?(?:www\.)?notion\.so/[^)]*\)")
+
+
+def clean_notion(v: object) -> str | None:
+    """«FVG (https://www.notion.so/FVG-265…)» → «FVG». Пусто → None."""
+    if is_blank(v):
+        return None
+    s = _NOTION_LINK.sub("", str(v)).strip()
+    return s or None
+
+
+def split_multi(v: object) -> list[str]:
+    s = clean_notion(v)
+    return [x.strip() for x in re.split(r",\s*|;\s*", s) if x.strip()] if s else []
+
+
+def parse_date_range_end(v: object) -> datetime | None:
+    """Конец диапазона «January 6, 2026 → January 8, 2026»."""
+    if is_blank(v) or "→" not in str(v):
+        return None
+    return parse_datetime(str(v).split("→", 1)[1].strip(), "дату выхода")
+
+
+RESULT_MAP = {
+    "win": ("closed", None), "прибыль": ("closed", None), "profit": ("closed", None),
+    "lose": ("closed", -1.0), "loss": ("closed", -1.0), "убыток": ("closed", -1.0),
+    "be": ("closed", 0.0), "breakeven": ("closed", 0.0), "бу": ("closed", 0.0),
+    "missed": ("missed", None), "пропущена": ("missed", None), "пропущено": ("missed", None),
+    "in progress": ("open", None), "open": ("open", None), "открыта": ("open", None),
+}
+
+
+def parse_result(v: object) -> tuple[str, float | None] | None:
+    """Статус Result из Notion → (статус сделки, R по умолчанию, если результат не указан)."""
+    if is_blank(v):
+        return None
+    s = str(v).strip().lower()
+    if s in {"not selected", "не выбрано"}:
+        raise ParseError("Результат не выбран (Not Selected)")
+    if s not in RESULT_MAP:
+        raise ParseError(f"«{v}» — неизвестный результат (Win/Lose/BE/Missed/In Progress)")
+    return RESULT_MAP[s]
+
+
+def parse_rr_pnl(v: object) -> tuple[str, float] | None:
+    """Поле RR/PnL из Notion: «3.46» — результат в R, «1000$» / «$-250» — в деньгах."""
+    if is_blank(v):
+        return None
+    s = str(v).strip()
+    is_money = bool(re.search(r"[$₽€£]|usd|rub|usdt", s, re.I))
+    x = parse_number(s, "RR/PnL")
+    return ("pnl", x) if is_money else ("r", x)

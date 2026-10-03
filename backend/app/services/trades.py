@@ -5,11 +5,11 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import calc
-from ..models import Account, Instrument, Media, Note, Setup, Tag, Trade
+from ..models import Account, Instrument, Media, Note, Setup, Tag, Trade, TradeAttr
 from . import fx
 from . import settings as settings_svc
 
@@ -38,6 +38,17 @@ def get_or_create_instrument(session: Session, symbol: str, exchange: str | None
     obj = session.scalars(q).first()
     if obj is None:
         obj = Instrument(symbol=symbol, exchange=exchange, **{k: v for k, v in meta.items() if v is not None})
+        session.add(obj)
+        session.flush()
+    return obj
+
+
+def get_attr(session: Session, kind: str, name: str) -> TradeAttr:
+    name = name.strip()
+    obj = session.scalar(select(TradeAttr).where(TradeAttr.kind == kind, TradeAttr.name == name))
+    if obj is None:
+        pos = session.scalar(select(func.max(TradeAttr.position)).where(TradeAttr.kind == kind)) or 0
+        obj = TradeAttr(kind=kind, name=name, position=pos + 1)
         session.add(obj)
         session.flush()
     return obj
@@ -81,6 +92,13 @@ def to_calc(t: Trade) -> calc.TradeIn:
         setup=t.setup.name if t.setup else None,
         direction=t.direction,
         tags=tuple(tag.name for tag in t.tags),
+        status=t.status or "closed",
+        result_r=t.result_r,
+        timeframe=t.timeframe.name if t.timeframe else None,
+        style=t.style.name if t.style else None,
+        executions=tuple(e.name for e in t.executions),
+        account=t.account.name if t.account else None,
+        is_copy=t.parent_id is not None,
     )
 
 
@@ -95,6 +113,7 @@ class Ledger:
     account: Account | None = None
     accounts: list[Account] = field(default_factory=list)
     account_ledgers: dict[int, "Ledger"] = field(default_factory=dict)
+    others: list[calc.TradeIn] = field(default_factory=list)  # открытые и пропущенные
     by_id: dict[int, calc.Row] = field(default_factory=dict)
 
     def __post_init__(self):
@@ -108,8 +127,10 @@ class Ledger:
 def account_ledger(session: Session, account: Account) -> Ledger:
     s = settings_svc.calc_settings(account)
     trades = session.scalars(select(Trade).where(Trade.account_id == account.id)).unique().all()
-    rows = calc.compute_ledger([to_calc(t) for t in trades], s)
-    return Ledger(s, rows, {t.id: t for t in trades}, account.base_currency, account, [account])
+    items = [to_calc(t) for t in trades]
+    rows = calc.compute_ledger(items, s)
+    others = sorted((x for x in items if x.status != "closed"), key=calc.sort_key)
+    return Ledger(s, rows, {t.id: t for t in trades}, account.base_currency, account, [account], others=others)
 
 
 def accounts_exist(session: Session) -> bool:
@@ -144,6 +165,8 @@ def load_ledger(session: Session, account_id: int | None, currency: str | None =
 
     parts: list[tuple[calc.Row, float]] = []
     initial = 0.0
+    flows: list[tuple] = []
+    others: list[calc.TradeIn] = []
     trades: dict[int, Trade] = {}
     for a in accounts:
         lg = ledgers[a.id]
@@ -154,12 +177,20 @@ def load_ledger(session: Session, account_id: int | None, currency: str | None =
             t = lg.trades[r.id]
             usd_rub = t.usd_rub or fx.cached_rate(session, r.day, default_rate)
             parts.append((r, calc.conversion_rate(a.base_currency, display, usd_rub)))
+        for at, amount in lg.settings.cash_flows:
+            k = calc.conversion_rate(a.base_currency, display, fx.cached_rate(session, at.date(), default_rate))
+            flows.append((at, amount * k))
+        for o in lg.others:
+            t = lg.trades[o.id]
+            usd_rub = t.usd_rub or fx.cached_rate(session, o.entry_at.date(), default_rate)
+            others.append(replace(o, fx_rate=o.fx_rate * calc.conversion_rate(a.base_currency, display, usd_rub)))
         trades.update(lg.trades)
     # Лимиты и цели объединённого вида — как у единственного счёта либо значения по умолчанию.
     base_s = settings_svc.calc_settings(accounts[0]) if len(accounts) == 1 else calc.CalcSettings()
-    s = replace(base_s, initial_deposit=initial)
+    s = replace(base_s, initial_deposit=initial, cash_flows=tuple(flows))
     rows = calc.combine_ledgers(parts, initial, s)
-    return Ledger(s, rows, trades, display, accounts[0] if account_id else None, accounts, ledgers)
+    others.sort(key=calc.sort_key)
+    return Ledger(s, rows, trades, display, accounts[0] if account_id else None, accounts, ledgers, others=others)
 
 
 # ---------------------------------------------------------------------------
@@ -177,21 +208,36 @@ class Filters:
     currencies: list[str] = field(default_factory=list)
     directions: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
-    outcome: str | None = None
+    outcome: str | None = None  # win | loss | be | open | missed
     plan: str | None = None  # yes | no
     violations: bool = False
     q: str | None = None
+    timeframes: list[str] = field(default_factory=list)
+    styles: list[str] = field(default_factory=list)
+    executions: list[str] = field(default_factory=list)
+    copies: str | None = None  # exclude — без копий сделок
+    last: int | None = None  # последние N закрытых сделок
 
     @property
     def active(self) -> bool:
         return any([self.date_from, self.date_to, self.instruments, self.setups, self.grades, self.currencies,
-                    self.directions, self.tags, self.outcome, self.plan, self.violations, self.q])
+                    self.directions, self.tags, self.outcome, self.plan, self.violations, self.q, self.timeframes,
+                    self.styles, self.executions, self.copies, self.last])
 
-    def match(self, r: calc.Row) -> bool:
-        t = r.trade
-        if self.date_from and r.day < self.date_from:
+    def match_trade(self, t: calc.TradeIn) -> bool:
+        """Фильтры по атрибутам сделки (без итога), годятся и для открытых/пропущенных."""
+        d = t.entry_at.date()
+        if self.date_from and d < self.date_from:
             return False
-        if self.date_to and r.day > self.date_to:
+        if self.date_to and d > self.date_to:
+            return False
+        if self.timeframes and (t.timeframe or "—") not in self.timeframes:
+            return False
+        if self.styles and (t.style or "—") not in self.styles:
+            return False
+        if self.executions and not set(self.executions) & set(t.executions):
+            return False
+        if self.copies == "exclude" and t.is_copy:
             return False
         if self.instruments and t.instrument not in self.instruments:
             return False
@@ -205,15 +251,25 @@ class Filters:
             return False
         if self.tags and not set(self.tags) & set(t.tags):
             return False
-        if self.outcome and r.outcome != self.outcome:
-            return False
         if self.plan == "yes" and t.plan_followed is not True:
             return False
         if self.plan == "no" and t.plan_followed is not False:
             return False
+        return True
+
+    def match(self, r: calc.Row) -> bool:
+        if not self.match_trade(r.trade):
+            return False
+        if self.outcome and r.outcome != self.outcome:
+            return False
         if self.violations and not r.violation:
             return False
         return True
+
+    def match_other(self, t: calc.TradeIn) -> bool:
+        if self.violations or (self.outcome and self.outcome != t.status) or self.last:
+            return False
+        return self.match_trade(t)
 
 
 def _split(v: str | None) -> list[str]:
@@ -233,23 +289,41 @@ def filters_from_query(
     plan: str | None = None,
     violations: bool = False,
     q: str | None = None,
+    timeframes: str | None = None,
+    styles: str | None = None,
+    executions: str | None = None,
+    copies: str | None = None,
+    last: int | None = None,
 ) -> Filters:
     """FastAPI-зависимость: общие фильтры для сделок, статистики и графиков."""
     return Filters(date_from, date_to, _split(instruments), _split(setups), _split(grades), _split(currencies),
-                   _split(directions), _split(tags), outcome or None, plan or None, violations, q or None)
+                   _split(directions), _split(tags), outcome or None, plan or None, violations, q or None,
+                   _split(timeframes), _split(styles), _split(executions), copies or None, last or None)
+
+
+def _text_match(ledger: Ledger, t: calc.TradeIn, needle: str) -> bool:
+    return (needle in (ledger.trades[t.id].comment or "").casefold()
+            or needle in (t.instrument or "").casefold()
+            or needle in (t.setup or "").casefold())
 
 
 def apply_filters(ledger: Ledger, f: Filters) -> list[calc.Row]:
     rows = [r for r in ledger.rows if f.match(r)]
     if f.q:
         needle = f.q.casefold()
-        rows = [
-            r for r in rows
-            if needle in (ledger.trades[r.id].comment or "").casefold()
-            or needle in (r.trade.instrument or "").casefold()
-            or needle in (r.trade.setup or "").casefold()
-        ]
+        rows = [r for r in rows if _text_match(ledger, r.trade, needle)]
+    if f.last:
+        rows = rows[-f.last:]
     return rows
+
+
+def apply_filters_others(ledger: Ledger, f: Filters) -> list[calc.TradeIn]:
+    """Открытые и пропущенные сделки, прошедшие фильтры."""
+    items = [t for t in ledger.others if f.match_other(t)]
+    if f.q:
+        needle = f.q.casefold()
+        items = [t for t in items if _text_match(ledger, t, needle)]
+    return items
 
 
 # ---------------------------------------------------------------------------
@@ -309,6 +383,16 @@ def apply_payload(session: Session, trade: Trade, data) -> list[str]:
     trade.commission = data.commission or 0.0
     trade.plan_followed = data.plan_followed
     trade.comment = data.comment
+    trade.status = data.status
+    trade.result_r = data.result_r
+    trade.timeframe = get_attr(session, "timeframe", data.timeframe) if data.timeframe else None
+    trade.style = get_attr(session, "style", data.style) if data.style else None
+    trade.executions = [get_attr(session, "execution", n) for n in dict.fromkeys(x.strip() for x in data.executions) if n]
+    if data.review_html is not None:
+        from ..api.notes import html_to_text
+
+        trade.review_html = data.review_html
+        trade.review_text = html_to_text(data.review_html)
     trade.tags = tags_by_names(session, data.tags)
     trade.notes = list(session.scalars(select(Note).where(Note.id.in_(data.note_ids)))) if data.note_ids else []
     default_rate = float(settings_svc.get_all(session)["default_usd_rate"])
@@ -350,11 +434,12 @@ def instrument_out(i: Instrument | None) -> dict | None:
         "logo_id": i.logo_id,
         "logo_url": f"/api/instruments/logo/{i.logo_id}" if i.logo_id else None,
         "source": i.source,
+        "favorite": bool(i.favorite),
     }
 
 
 def account_brief(a: Account) -> dict:
-    return {"id": a.id, "name": a.name, "base_currency": a.base_currency, "color": a.color}
+    return {"id": a.id, "name": a.name, "base_currency": a.base_currency, "color": a.color, "status": a.status}
 
 
 def row_calc(r: calc.Row) -> dict:
@@ -413,6 +498,16 @@ def trade_out(t: Trade, row: calc.Row | None, s: calc.CalcSettings, full: bool =
         "commission": t.commission,
         "plan_followed": t.plan_followed,
         "comment": t.comment if full else (t.comment or "")[:300],
+        "status": t.status,
+        "result_r": t.result_r,
+        "timeframe": t.timeframe.name if t.timeframe else None,
+        "style": t.style.name if t.style else None,
+        "executions": [e.name for e in t.executions],
+        "parent_id": t.parent_id,
+        "copies": [{"id": c.id, "account_id": c.account_id} for c in t.copies],
+        "duration_min": to_calc(t).duration_min,
+        "review_html": t.review_html if full else None,
+        "has_review": bool(t.review_text and t.review_text.strip()),
         "source": t.source,
         "tags": [tag.name for tag in t.tags],
         "media": [media_out(m) for m in t.media],

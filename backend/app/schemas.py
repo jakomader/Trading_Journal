@@ -11,6 +11,9 @@ Direction = Literal["long", "short"]
 Currency = Literal["RUB", "USD", "USDT"]
 MediaKind = Literal["entry", "exit", "htf", "other", "note"]
 NoteType = Literal["plan_day", "plan_week", "review_month", "review_quarter", "free"]
+TradeStatus = Literal["closed", "open", "missed"]
+AccountStatus = Literal["not_started", "demo", "ongoing", "live", "waiting_payment"]
+Bias = Literal["bullish", "bearish", "neutral", "day_off"]
 
 GRADE_C_ERROR = "Оценка C запрещена: в низковероятностные сетапы не входим"
 
@@ -41,12 +44,18 @@ class TradeIn(BaseModel):
     exit_price: float | None = None
     stop_loss: float | None = None
     volume: float | None = None
-    pnl: float
+    pnl: float = 0.0
     commission: float = 0.0
     plan_followed: bool | None = None
     comment: str | None = None
     tags: list[str] = []
     note_ids: list[int] = []
+    status: TradeStatus = "closed"
+    result_r: float | None = None  # результат в R вместо денег (как RR/PnL в Notion)
+    timeframe: str | None = None
+    style: str | None = None
+    executions: list[str] = []
+    review_html: str | None = None
 
     _grade = field_validator("grade", mode="before")(check_grade)
 
@@ -123,6 +132,7 @@ class AccountIn(BaseModel):
     goal_year: float | None = None
     position: int | None = None
     archived: bool | None = None
+    status: AccountStatus | None = None
 
     @field_validator("grade_risk", mode="before")
     @classmethod
@@ -158,6 +168,25 @@ class NoteIn(BaseModel):
     content_html: str = ""
     tags: list[str] = []
     trade_ids: list[int] = []
+    bias: Bias | None = None
+    instrument_id: int | None = None
+    archived: bool = False
+
+
+class CashFlowIn(BaseModel):
+    at: datetime
+    amount: float = Field(gt=0)
+    kind: Literal["deposit", "withdrawal", "payout"] = "deposit"
+    comment: str | None = None
+
+
+class CopyIn(BaseModel):
+    account_ids: list[int] = Field(min_length=1)
+    same_r: bool = True  # пересчитать P&L по R исходной сделки и риску счёта-получателя
+
+
+class TradeAttrIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
 
 
 class TemplateIn(BaseModel):

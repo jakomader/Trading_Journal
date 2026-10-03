@@ -77,7 +77,7 @@ def local_search(session: Session, text: str, limit: int = 20) -> list[Instrumen
         select(Trade.instrument_id, func.count().label("n")).group_by(Trade.instrument_id).subquery()
     )
     q = q.outerjoin(usage, usage.c.instrument_id == Instrument.id).order_by(
-        func.coalesce(usage.c.n, 0).desc(), Instrument.symbol
+        Instrument.favorite.desc(), func.coalesce(usage.c.n, 0).desc(), Instrument.symbol
     )
     return list(session.scalars(q.limit(limit)))
 

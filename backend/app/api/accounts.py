@@ -8,8 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import calc
-from ..models import Account, Trade
-from ..schemas import AccountIn
+from ..models import Account, CashFlow, Trade
+from ..schemas import AccountIn, CashFlowIn
 from ..services import fx, trades as trades_svc
 from ..services import settings as settings_svc
 from .deps import SessionDep
@@ -19,7 +19,10 @@ router = APIRouter(prefix="/api", tags=["Счета"])
 
 def account_out(session: Session, a: Account, ledger: trades_svc.Ledger | None = None) -> dict:
     ledger = ledger or trades_svc.account_ledger(session, a)
-    balance = ledger.rows[-1].deposit_after if ledger.rows else a.initial_deposit
+    m = calc.summary(ledger.rows, ledger.settings)
+    flows = [f.amount for f in a.cash_flows]
+    balance = a.initial_deposit + m["total_pnl"] + sum(flows)
+    pnl = m["total_pnl"]
     return {
         "id": a.id,
         "name": a.name,
@@ -37,10 +40,17 @@ def account_out(session: Session, a: Account, ledger: trades_svc.Ledger | None =
         "goal_year": a.goal_year,
         "position": a.position,
         "archived": a.archived,
+        "status": a.status,
         "trades": len(ledger.rows),
+        "open_trades": sum(1 for t in ledger.others if t.status == "open"),
         "balance": balance,
-        "pnl": balance - a.initial_deposit,
-        "return": (balance - a.initial_deposit) / a.initial_deposit if a.initial_deposit else 0.0,
+        "pnl": pnl,
+        "return": pnl / a.initial_deposit if a.initial_deposit else 0.0,
+        "win_rate": m["win_rate"],
+        "max_drawdown": m["max_drawdown"],
+        "deposits": sum(x for x in flows if x > 0),
+        "withdrawals": -sum(x for x in flows if x < 0),
+        "payouts": -sum(f.amount for f in a.cash_flows if f.kind == "payout"),
     }
 
 
@@ -131,3 +141,50 @@ def portfolio(session: Session = SessionDep):
         "totals": totals,
         "totals_pnl": totals_pnl,
     }
+
+
+# --- Движения средств: пополнения, выводы, выплаты (Payouts в Notion) -------------------
+
+
+def cash_flow_out(f: CashFlow) -> dict:
+    return {"id": f.id, "account_id": f.account_id, "at": f.at, "amount": f.amount, "kind": f.kind,
+            "comment": f.comment}
+
+
+@router.get("/accounts/{account_id}/cashflows")
+def list_cash_flows(account_id: int, session: Session = SessionDep):
+    a = trades_svc.get_account(session, account_id)
+    return [cash_flow_out(f) for f in a.cash_flows]
+
+
+def _signed(data: CashFlowIn) -> float:
+    return data.amount if data.kind == "deposit" else -data.amount
+
+
+@router.post("/accounts/{account_id}/cashflows", status_code=201)
+def add_cash_flow(account_id: int, data: CashFlowIn, session: Session = SessionDep):
+    a = trades_svc.get_account(session, account_id)
+    f = CashFlow(account_id=a.id, at=data.at.replace(tzinfo=None), amount=_signed(data), kind=data.kind,
+                 comment=data.comment)
+    session.add(f)
+    session.commit()
+    return cash_flow_out(f)
+
+
+@router.put("/cashflows/{flow_id}")
+def update_cash_flow(flow_id: int, data: CashFlowIn, session: Session = SessionDep):
+    f = session.get(CashFlow, flow_id)
+    if f is None:
+        raise HTTPException(404, "Операция не найдена")
+    f.at, f.amount, f.kind, f.comment = data.at.replace(tzinfo=None), _signed(data), data.kind, data.comment
+    session.commit()
+    return cash_flow_out(f)
+
+
+@router.delete("/cashflows/{flow_id}", status_code=204)
+def delete_cash_flow(flow_id: int, session: Session = SessionDep):
+    f = session.get(CashFlow, flow_id)
+    if f is None:
+        raise HTTPException(404, "Операция не найдена")
+    session.delete(f)
+    session.commit()

@@ -19,7 +19,9 @@ router = APIRouter(prefix="/api", tags=["Настройки"])
 @router.get("/settings")
 def get_settings(session: Session = SessionDep):
     return {**settings_svc.get_all(session), "note_types": settings_svc.NOTE_TYPES,
-            "account_defaults": settings_svc.ACCOUNT_DEFAULTS}
+            "template_types": {**settings_svc.NOTE_TYPES, **settings_svc.TEMPLATE_TYPES},
+            "account_defaults": settings_svc.ACCOUNT_DEFAULTS, "account_statuses": settings_svc.ACCOUNT_STATUSES,
+            "attr_kinds": settings_svc.ATTR_KINDS, "note_bias": settings_svc.NOTE_BIAS}
 
 
 @router.put("/settings")
@@ -35,8 +37,8 @@ def get_templates(session: Session = SessionDep):
 
 @router.put("/templates/{note_type}")
 def put_template(note_type: str, data: TemplateIn, session: Session = SessionDep):
-    if note_type not in settings_svc.NOTE_TYPES:
-        raise HTTPException(404, "Неизвестный тип заметки")
+    if note_type not in settings_svc.NOTE_TYPES and note_type not in settings_svc.TEMPLATE_TYPES:
+        raise HTTPException(404, "Неизвестный тип шаблона")
     settings_svc.set_template(session, note_type, data.content_html)
     return {"type": note_type, "content_html": data.content_html}
 

@@ -24,6 +24,7 @@ def html_to_text(s: str) -> str:
 
 
 def note_out(n: Note, full: bool = True) -> dict:
+    last_used = max((t.entry_at for t in n.trades), default=None)
     out = {
         "id": n.id,
         "type": n.type,
@@ -36,6 +37,12 @@ def note_out(n: Note, full: bool = True) -> dict:
         "created_at": n.created_at,
         "updated_at": n.updated_at,
         "excerpt": n.content_text[:240],
+        "bias": n.bias,
+        "instrument": trades_svc.instrument_out(n.instrument),
+        "archived": n.archived,
+        # Как Popularity / Latest Usage в Notion: сколько сделок ссылается и когда последний раз
+        "popularity": len(n.trades),
+        "last_used": last_used,
     }
     if full:
         out["content_html"] = n.content_html
@@ -43,8 +50,10 @@ def note_out(n: Note, full: bool = True) -> dict:
 
 
 @router.get("/notes")
-def list_notes(type: str | None = None, tag: str | None = None, q: str | None = None, session: Session = SessionDep):
+def list_notes(type: str | None = None, tag: str | None = None, q: str | None = None, archived: bool = False,
+               sort: str = "date", session: Session = SessionDep):
     notes = session.scalars(select(Note).order_by(Note.period_start.desc().nulls_last(), Note.updated_at.desc())).all()
+    notes = [n for n in notes if n.archived == archived]
     if type:
         notes = [n for n in notes if n.type == type]
     if tag:
@@ -52,7 +61,10 @@ def list_notes(type: str | None = None, tag: str | None = None, q: str | None = 
     if q:
         needle = q.casefold()
         notes = [n for n in notes if needle in n.title.casefold() or needle in n.content_text.casefold()]
-    return [note_out(n, full=False) for n in notes]
+    out = [note_out(n, full=False) for n in notes]
+    if sort == "popularity":
+        out.sort(key=lambda x: (x["popularity"], x["last_used"] or x["updated_at"]), reverse=True)
+    return out
 
 
 def _apply(session: Session, n: Note, data: NoteIn) -> None:
@@ -68,6 +80,9 @@ def _apply(session: Session, n: Note, data: NoteIn) -> None:
     n.content_html = data.content_html
     n.content_text = html_to_text(data.content_html)
     n.tags = trades_svc.tags_by_names(session, data.tags)
+    n.bias = data.bias
+    n.instrument_id = data.instrument_id
+    n.archived = data.archived
     n.trades = list(session.scalars(select(Trade).where(Trade.id.in_(data.trade_ids)))) if data.trade_ids else []
 
 

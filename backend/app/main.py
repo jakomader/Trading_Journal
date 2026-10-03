@@ -1,6 +1,8 @@
 """FastAPI-приложение: API, медиа и собранный фронтенд."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -16,9 +18,22 @@ FIELD_NAMES = {
 }
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    from . import db
+    from .services.settings import seed_defaults
+
+    try:
+        with db.SessionLocal() as session:
+            seed_defaults(session)
+    except Exception:  # таблиц ещё нет (миграции не применены) — справочники создадутся при следующем запуске
+        pass
+    yield
+
+
 def create_app() -> FastAPI:
     config.ensure_dirs()
-    app = FastAPI(title="Торговый журнал", version="1.0.0")
+    app = FastAPI(title="Торговый журнал", version="1.1.0", lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request: Request, exc: RequestValidationError):

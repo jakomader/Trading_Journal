@@ -11,12 +11,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import calc, config
-from ..models import CsvMapping, Setup, Trade
+from ..models import Account, CsvMapping, Setup, Trade
 from . import fx, media as media_svc, trades as trades_svc
 from . import settings as settings_svc
 from .import_excel import FIELD_RU as _FIELD_RU, HEADER_ALIASES, existing_hashes
 from .parsing import (
     ParseError,
+    clean_notion,
+    parse_date_range_end,
+    parse_result,
+    parse_rr_pnl,
+    split_multi,
     is_blank,
     norm_header,
     parse_bool,
@@ -53,8 +58,15 @@ FIELDS: dict[str, str] = {
     "comment": "Комментарий",
     "tags": "Теги",
     "screenshot_url": "Ссылка на скриншот",
+    "result": "Итог / статус (Win, Lose, BE, Missed, In Progress)",
+    "rr_pnl": "Результат в R или деньгах (RR/PnL)",
+    "result_r": "Результат в R",
+    "timeframe": "Таймфрейм входа",
+    "style": "Стиль торговли",
+    "executions": "Модели входа",
+    "account": "Счёт (по названию)",
 }
-REQUIRED = ("entry_at", "instrument", "direction", "pnl")
+REQUIRED = ("entry_at", "instrument", "direction")
 
 # Английские названия свойств из Notion-журналов
 EXTRA_ALIASES: dict[str, list[str]] = {
@@ -77,7 +89,15 @@ EXTRA_ALIASES: dict[str, list[str]] = {
     "comment": ["Notes", "Note", "Comment", "Comments", "Review", "Lessons", "Заметки"],
     "tags": ["Tags", "Confluences", "Mistakes", "Labels"],
     "screenshot_url": ["Screenshot", "Chart", "TradingView", "Link", "Image", "Скрин"],
+    "result": ["Result", "Outcome", "Status", "Итог", "Win/Loss"],
+    "rr_pnl": ["RR/PnL", "RR / PnL", "RR", "R:R"],
+    "result_r": ["R Multiple", "R-multiple", "R", "Результат R"],
+    "timeframe": ["Entry TF", "TF", "Timeframe", "Таймфрейм"],
+    "style": ["Trading Style", "Style", "Стиль"],
+    "executions": ["Execution", "Executions", "Entry Model", "Модель входа"],
+    "account": ["Account", "Счёт", "Счет", "Портфель"],
 }
+EXTRA_ALIASES["entry_at"] += ["Start - End Date", "Start-End Date", "Start/End Date"]
 
 
 def _aliases() -> dict[str, str]:
@@ -183,17 +203,22 @@ def parse_rows(headers: list[str], rows: list[list[str]], mapping: dict[str, str
                 return None
 
         d["entry_at"] = take("entry_at", parse_datetime, "дату входа")
+        range_end = take("entry_at", parse_date_range_end) if "exit_at" not in col else None
         t = take("entry_time", parse_time)
         if d["entry_at"] and t:
             d["entry_at"] = datetime.combine(d["entry_at"].date(), t)
-        d["exit_at"] = take("exit_at", parse_datetime, "дату выхода")
+        d["exit_at"] = take("exit_at", parse_datetime, "дату выхода") or range_end
         t = take("exit_time", parse_time)
         if d["exit_at"] and t:
             d["exit_at"] = datetime.combine(d["exit_at"].date(), t)
-        inst = get("instrument")
-        d["instrument"] = str(inst).strip().upper() if not is_blank(inst) else None
-        d["direction"] = take("direction", parse_direction)
-        d["setup"] = str(get("setup")).strip() if not is_blank(get("setup")) else None
+        inst = clean_notion(get("instrument"))
+        d["instrument"] = inst.upper() if inst else None
+        d["direction"] = take("direction", lambda v: parse_direction(clean_notion(v)))
+        d["setup"] = clean_notion(get("setup"))
+        d["timeframe"] = clean_notion(get("timeframe"))
+        d["style"] = clean_notion(get("style"))
+        d["executions"] = split_multi(get("executions"))
+        d["account_name"] = clean_notion(get("account"))
         d["grade"] = take("grade", parse_grade)
         d["currency"] = (take("currency", parse_currency) if "currency" in col and not is_blank(get("currency"))
                          else default_ccy)
@@ -203,6 +228,18 @@ def parse_rows(headers: list[str], rows: list[list[str]], mapping: dict[str, str
             d["risk_pct"] = float(default_risk)
         for f in ("entry_price", "exit_price", "stop_loss", "volume", "pnl", "commission"):
             d[f] = take(f, parse_number)
+        d["result_r"] = take("result_r", parse_number)
+        rr = take("rr_pnl", parse_rr_pnl)
+        if rr and rr[0] == "r" and d["result_r"] is None:
+            d["result_r"] = rr[1]
+        elif rr and rr[0] == "pnl" and d["pnl"] is None:
+            d["pnl"] = rr[1]
+        res = take("result", parse_result)
+        d["status"] = res[0] if res else "closed"
+        if res and d["pnl"] is None and d["result_r"] is None and res[1] is not None:
+            d["result_r"] = res[1]  # Lose без суммы = −1R, BE = 0R, как в Notion
+        if d["status"] == "closed" and d["pnl"] is None and d["result_r"] is None:
+            errors.append("Результат: укажите P&L, R или итог")
         d["plan_followed"] = take("plan_followed", parse_bool)
         d["comment"] = str(get("comment")).strip() if not is_blank(get("comment")) else None
         d["tags"] = parse_tags(get("tags"))
@@ -216,6 +253,7 @@ def parse_rows(headers: list[str], rows: list[list[str]], mapping: dict[str, str
                 errors.append(f"{_FIELD_RU.get(f, FIELDS[f])}: пусто")
         d["risk_pct"] = d["risk_pct"] or 0.0
         d["commission"] = d["commission"] or 0.0
+        d["pnl"] = d["pnl"] or 0.0
         h = None
         if not errors:
             base = row_hash(d, 0)
@@ -228,11 +266,16 @@ def parse_rows(headers: list[str], rows: list[list[str]], mapping: dict[str, str
 def dry_run(session: Session, token: str, mapping: dict, options: dict, account_id: int) -> dict:
     headers, rows, _ = read_csv(tmp_path(token).read_bytes())
     parsed = parse_rows(headers, rows, mapping, options)
-    hashes = existing_hashes(session, account_id)
+    names = {a.name.casefold() for a in session.scalars(select(Account))}
+    for r in parsed:
+        name = r["data"].get("account_name")
+        if name and name.casefold() not in names:
+            r["errors"].append(f"Счёт «{name}» не найден — создайте его в «Счета и портфель»")
+    hashes = existing_hashes(session, None)
     return {
         "total": len(parsed),
         "valid": sum(1 for r in parsed if not r["errors"]),
-        "duplicates": sum(1 for r in parsed if r["hash"] in hashes),
+        "duplicates": sum(1 for r in parsed if r["hash"] in hashes and not r["errors"]),
         "errors": [{"row": r["row"], "errors": r["errors"]} for r in parsed if r["errors"]][:200],
         "rows": [
             {"row": r["row"], "errors": r["errors"], "duplicate": r["hash"] in hashes,
@@ -245,16 +288,23 @@ def dry_run(session: Session, token: str, mapping: dict, options: dict, account_
 def commit(session: Session, opts) -> dict:
     """opts: schemas.CsvCommitIn."""
     account = trades_svc.get_account(session, opts.account_id)
+    accounts_by_name = {a.name.casefold(): a for a in session.scalars(select(Account))}
     path = tmp_path(opts.token)
     headers, rows, _ = read_csv(path.read_bytes())
     parsed = parse_rows(headers, rows, opts.mapping, opts.options)
-    hashes = existing_hashes(session, account.id)
+    for r in parsed:
+        name = r["data"].get("account_name")
+        acc = accounts_by_name.get(name.casefold()) if name else account
+        if acc is None:
+            r["errors"].append(f"Счёт «{name}» не найден — создайте его в «Счета и портфель»")
+        r["account"] = acc
+    hashes = existing_hashes(session, None)
     skip = opts.options.get("skip_duplicates", True)
     valid = [r for r in parsed if not r["errors"]]
     todo = [r for r in valid if not (skip and r["hash"] in hashes)]
     default_rate = float(settings_svc.get_all(session)["default_usd_rate"])
     need = [r["data"]["entry_at"].date() for r in todo
-            if calc.needs_usd_rub(r["data"]["currency"], account.base_currency) and not r["data"]["fx_rate_manual"]]
+            if calc.needs_usd_rub(r["data"]["currency"], r["account"].base_currency) and not r["data"]["fx_rate_manual"]]
     warnings = []
     if need:
         try:
@@ -263,8 +313,9 @@ def commit(session: Session, opts) -> dict:
             warnings.append(f"Курсы ЦБ не загружены ({type(exc).__name__}) — использован курс по умолчанию")
     for r in todo:
         d = r["data"]
+        acc = r["account"]
         t = Trade(
-            account=account, entry_at=d["entry_at"], exit_at=d.get("exit_at"),
+            account=acc, entry_at=d["entry_at"], exit_at=d.get("exit_at"),
             instrument=trades_svc.get_or_create_instrument(session, d["instrument"], source="import"),
             direction=d["direction"],
             setup=trades_svc.get_or_create(session, Setup, d["setup"]) if d.get("setup") else None,
@@ -272,9 +323,13 @@ def commit(session: Session, opts) -> dict:
             risk_pct=d["risk_pct"], entry_price=d.get("entry_price"), exit_price=d.get("exit_price"),
             stop_loss=d.get("stop_loss"), volume=d.get("volume"), pnl=d["pnl"], commission=d["commission"],
             plan_followed=d.get("plan_followed"), comment=d.get("comment"), source="csv", import_hash=r["hash"],
+            status=d["status"], result_r=d.get("result_r"),
+            timeframe=trades_svc.get_attr(session, "timeframe", d["timeframe"]) if d.get("timeframe") else None,
+            style=trades_svc.get_attr(session, "style", d["style"]) if d.get("style") else None,
         )
+        t.executions = [trades_svc.get_attr(session, "execution", x) for x in d.get("executions") or []]
         t.tags = trades_svc.tags_by_names(session, d.get("tags") or [])
-        trades_svc.resolve_fx(session, t, account, default_rate)
+        trades_svc.resolve_fx(session, t, acc, default_rate)
         session.add(t)
         session.flush()
         if d.get("screenshot_url"):
