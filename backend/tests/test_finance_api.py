@@ -177,3 +177,42 @@ def test_periods_and_goals(client):
     series = client.get("/api/fin/capital", params={"kind": "month"}).json()
     assert series[0]["capital"] == 120_000
 
+
+
+def test_import_finance_workbook_and_export(client):
+    import io
+
+    import openpyxl
+
+    from app.config import ROOT_DIR
+
+    path = ROOT_DIR / "samples" / "finance_demo.xlsx"
+    files = {"file": ("fin.xlsx", path.read_bytes())}
+    r = client.post("/api/fin/import/xlsx", files=files).json()
+    assert r["added"] == 1 and r["initial"] == 100000 and r["skipped_sheets"] == ["Фьючерсы"]
+    assert r["start"] == "2025-01-01"
+    again = client.post("/api/fin/import/xlsx", files=files).json()
+    assert again["added"] == 0 and again["duplicates"] == 1
+    ws = client.get("/api/fin/wallets").json()
+    assert [(w["name"], w["balance"]) for w in ws] == [("Карта", 100000 - 4700)]
+    meta = client.get("/api/fin/meta").json()
+    assert meta["goal_defaults"]["week"] == 4000 and meta["goal_defaults"]["quarter"] == 50000
+    weeks = {p["start"]: p for p in client.get("/api/fin/periods/week").json()["items"]}
+    assert weeks["2025-09-01"]["goal"] == 15000 and weeks["2025-09-01"]["trading"] == 0  # фьючерсов нет
+    years = {p["start"]: p for p in client.get("/api/fin/periods/year").json()["items"]}
+    assert years["2025-01-01"]["start_capital"] == 100000 and years["2026-01-01"]["goal"] == 900000
+
+    x = client.get("/api/fin/export/xlsx", params={"date_from": "2025-01-01", "date_to": "2026-09-30"})
+    assert x.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(x.content))
+    assert "Фьючерсы" not in wb.sheetnames and "Инструкция" not in wb.sheetnames
+    assert wb.sheetnames[:7] == ["Дашборд", "Цели", "Операции", "Неделя", "Месяц", "Квартал", "Год"]
+    assert {"Кошельки", "Трейдинг", "Бюджеты", "Регулярные платежи", "Долги и кредиты", "Инвестиции"} <= set(wb.sheetnames)
+    dash = wb["Дашборд"]
+    assert dash["A2"].value.startswith("Отчёт о финансах с 01.01.2025 по 30.09.2026")
+    assert dash["B5"].value == 100000 and dash["B8"].value == 97500 and dash["B10"].value == 4700
+    ops = wb["Операции"]
+    assert [c.value for c in ops[2]][3:10] == ["Расход", "Еда", "Продукты", 4700, -4700, 100000, 97500]
+    text = " ".join(str(c.value) for s in wb.worksheets for row in s.iter_rows(max_row=60) for c in row if c.value)
+    assert "фьючерс" not in text.lower()
+    assert wb["Неделя"]["G1"].value.startswith("Результат")

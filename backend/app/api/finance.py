@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -663,3 +663,26 @@ def overview(date_from: date | None = None, date_to: date | None = None, session
 def capital(kind: PeriodKind = "week", session: Session = SessionDep):
     ctx = Ctx(session)
     return fc.capital_series(ctx.book, ctx.rate, kind)
+
+
+# --- Импорт и экспорт Excel -----------------------------------------------------------------------------
+
+
+@router.post("/import/xlsx")
+async def import_xlsx(file: UploadFile = File(...), initial_wallet: str = "Карта", session: Session = SessionDep):
+    """Импорт книги «Личные финансы». Лист «Фьючерсы» не импортируется."""
+    from ..services import import_finance
+
+    content = await file.read()
+    return import_finance.commit(session, content, initial_wallet.strip() or "Карта")
+
+
+@router.get("/export/xlsx")
+def export_xlsx(date_from: date | None = None, date_to: date | None = None, session: Session = SessionDep):
+    from ..services import fin_report
+    from .io import _disposition
+
+    data, period = fin_report.build(session, date_from, date_to)
+    name = f"Личные_финансы_с {period[0]:%d.%m.%Y} по {period[1]:%d.%m.%Y}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers=_disposition(name))

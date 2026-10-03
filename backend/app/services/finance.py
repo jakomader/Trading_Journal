@@ -141,7 +141,7 @@ def _amount_in(amount: float, src: str, dst: str, at: datetime, session: Session
     if src == dst or (src in calc.USD_LIKE and dst in calc.USD_LIKE):
         return amount
     rate = fx.get_usd_rate(session, at.date(), float(settings_svc.get_all(session)["default_usd_rate"])).rate
-    return amount * calc.conversion_rate(src, dst, rate)
+    return round(amount * calc.conversion_rate(src, dst, rate), 2)
 
 
 def sync_cash_flow(session: Session, o: FinOperation) -> None:
