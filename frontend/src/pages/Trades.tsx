@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDownUp, CalendarDays, Check, ChevronLeft, ChevronRight, Download, Eye, Image as ImageIcon, LayoutGrid, Rows3, Trash2, X } from 'lucide-react'
+import TradeCardModal from '../components/TradeCard'
+import { ArrowDownUp, CalendarDays, Share2, Check, ChevronLeft, ChevronRight, Download, Eye, Image as ImageIcon, LayoutGrid, Rows3, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, downloadUrl } from '../api'
@@ -227,9 +228,11 @@ function StatusBadge({ t }: { t: Trade }) {
 
 /** Галерея: карточки с первым скриншотом (как gallery-вид журнала в Notion). */
 function Gallery({ items, ccy, onOpen, onShots }: { items: Trade[]; ccy: Currency; onOpen: (id: number) => void; onShots: (i: number) => void }) {
+  const [card, setCard] = useState<Trade | null>(null)
   if (!items.length) return <div className="card"><Empty>Сделок не найдено</Empty></div>
   return (
     <div className="gallery">
+      {card && <TradeCardModal trade={card} onClose={() => setCard(null)} />}
       {items.map((t, i) => {
         const cover = t.media.find((m) => m.url)
         const c = t.calc
@@ -239,7 +242,10 @@ function Gallery({ items, ccy, onOpen, onShots }: { items: Trade[]; ccy: Currenc
               {cover ? <img src={cover.thumb_url!} alt="" loading="lazy" /> : <span className="muted small">нет скриншота</span>}
             </div>
             <div className="gbody">
-              <div className="row"><InstrumentLabel i={t.instrument} sub={fmtDateTime(t.entry_at)} /></div>
+              <div className="row"><InstrumentLabel i={t.instrument} sub={fmtDateTime(t.entry_at)} />
+                <button className="icon-btn" style={{ marginLeft: 'auto', width: 30, height: 30 }} title="Карточка сделки"
+                  onClick={(e) => { e.stopPropagation(); setCard(t) }}><Share2 size={14} /></button>
+              </div>
               <div className="row wrap" style={{ gap: 6 }}>
                 <DirBadge d={t.direction} />
                 {c ? <PnlBadge v={c.net_base} ccy={ccy} /> : <StatusBadge t={t} />}

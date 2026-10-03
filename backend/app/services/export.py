@@ -188,7 +188,7 @@ JOURNAL_BASE = [
 ]
 JOURNAL_EXTRA = [
     "Время входа", "Дата и время выхода", "Длительность,\nмин", "Счёт", "Биржа", "Описание\nинструмента",
-    "Тип\nинструмента", "Оценка", "Риск по\nоценке", "Статус", "Результат в R", "Упущенный R\n(пропущенные)",
+    "Тип\nинструмента", "Плечо", "Оценка", "Риск по\nоценке", "Статус", "Результат в R", "Упущенный R\n(пропущенные)",
     "Таймфрейм входа", "Стиль", "Модели входа", "Теги", "Источник\nкурса", "Копия\nсделки №", "Копии на счетах",
     "Связанные заметки", "Разбор сделки", "Скриншоты (ссылки)", "ID",
 ]
@@ -261,6 +261,7 @@ def journal_values(ctx: Ctx, t: calc.TradeIn, r: calc.Row | None, excel_row: int
         inst.exchange if inst else None,
         inst.description if inst else None,
         inst.type if inst else None,
+        m.leverage,
         t.grade,
         acc_s.grade_risk.get(t.grade) if t.grade else None,
         TRADE_STATUS_RU[t.status],
@@ -287,14 +288,14 @@ def journal_formats(ctx: Ctx) -> list[str | None]:
         "0", DATE, None, None, None, None, None, "0.0000", "0.0000", mo, PCT1, mo, "#,##0.00", NUM, NUM, NUM, NUM,
         "#,##0.00;\\-#,##0.00", "#,##0.00", "#,##0.00;\\-#,##0.00", mo, R_FMT, PCT, mo, None, None, None, None, None,
         None, mo, PCT, "0", "0", mo, PCT, mo, PCT, mo, PCT, None, None,
-        None, DATETIME, "0", None, None, None, None, None, PCT1, None, "0.00", R_FMT, None, None, None, None, None,
+        None, DATETIME, "0", None, None, None, None, '0.##"×"', None, PCT1, None, "0.00", R_FMT, None, None, None, None, None,
         "0", None, None, None, None, "0",
     ]
 
 
 JOURNAL_WIDTHS = [6, 11, 13, 12, 11, 24, 9, 12, 10, 15, 9, 13, 12, 11, 11, 11, 10, 14, 12, 14, 14, 10, 11, 15, 10,
                   11, 40, 13, 30, 12, 15, 11, 8, 10, 13, 10, 13, 10, 13, 10, 18, 13,
-                  9, 16, 10, 16, 10, 22, 10, 8, 9, 11, 10, 12, 12, 12, 18, 18, 12, 10, 18, 26, 50, 40, 7]
+                  9, 16, 10, 16, 10, 22, 10, 7, 8, 9, 11, 10, 12, 12, 12, 18, 18, 12, 10, 18, 26, 50, 40, 7]
 
 
 # --- Скрины: картинки входа/выхода в ячейках ------------------------------------------------------

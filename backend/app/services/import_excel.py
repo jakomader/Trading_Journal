@@ -67,6 +67,7 @@ HEADER_ALIASES: dict[str, list[str]] = {
     "executions": ["Модели входа"],
     "review": ["Разбор сделки"],
     "exchange": ["Биржа"],
+    "leverage": ["Плечо", "Leverage"],
 }
 FIELD_RU = {
     "entry_at": "Дата", "instrument": "Инструмент", "direction": "Направление", "risk_pct": "Риск %",
@@ -267,6 +268,7 @@ def parse_workbook(path: Path) -> ParsedBook:
         d["executions"] = split_multi(get("executions"))
         rv = get("review")
         d["review"] = str(rv) if not is_blank(rv) else None
+        d["leverage"] = take("leverage", parse_number)
         ex = get("exchange")
         d["exchange"] = str(ex).strip() if not is_blank(ex) else None
         d["comment"] = str(get("comment")).strip() if not is_blank(get("comment")) else None
@@ -449,6 +451,7 @@ def commit(session: Session, opts) -> dict:
             exit_price=d.get("exit_price"),
             stop_loss=d.get("stop_loss"),
             volume=d.get("volume"),
+            leverage=d.get("leverage"),
             pnl=d["pnl"],
             commission=d.get("commission") or 0.0,
             plan_followed=d.get("plan_followed"),

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Save, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Save, Share2, Trash2 } from 'lucide-react'
+import TradeCardModal from '../components/TradeCard'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
@@ -29,6 +30,7 @@ interface FormState {
   exit_price: string
   stop_loss: string
   volume: string
+  leverage: string
   pnl: string
   commission: string
   plan_followed: boolean | null
@@ -62,7 +64,7 @@ function emptyForm(acc: Account | null): FormState {
   return {
     account_id: acc?.id ?? null, instrument: null, direction: 'long', entry_at: toLocalInput(new Date()), exit_at: '',
     setup: '', grade: null, risk_pct: '', currency: acc?.base_currency ?? 'RUB', fx_rate_manual: '', entry_price: '',
-    exit_price: '', stop_loss: '', volume: '', pnl: '', commission: '', plan_followed: true, comment: '', tags: [], note_ids: [],
+    exit_price: '', stop_loss: '', volume: '', leverage: '', pnl: '', commission: '', plan_followed: true, comment: '', tags: [], note_ids: [],
     status: 'closed', result_mode: 'money', result_r: '', timeframe: '', style: '', executions: [], review_html: '',
   }
 }
@@ -72,7 +74,7 @@ function fromTrade(t: Trade): FormState {
     account_id: t.account_id, instrument: t.instrument, direction: t.direction, entry_at: toLocalInput(t.entry_at),
     exit_at: toLocalInput(t.exit_at), setup: t.setup ?? '', grade: t.grade, risk_pct: s(+(t.risk_pct * 100).toFixed(6)),
     currency: t.currency, fx_rate_manual: s(t.fx_rate_manual), entry_price: s(t.entry_price), exit_price: s(t.exit_price),
-    stop_loss: s(t.stop_loss), volume: s(t.volume), pnl: s(t.pnl), commission: s(t.commission || null),
+    stop_loss: s(t.stop_loss), volume: s(t.volume), leverage: s(t.leverage), pnl: s(t.pnl), commission: s(t.commission || null),
     plan_followed: t.plan_followed, comment: t.comment ?? '', tags: t.tags, note_ids: t.notes.map((x) => x.id),
     status: t.status, result_mode: t.result_r !== null ? 'r' : 'money', result_r: s(t.result_r),
     timeframe: t.timeframe ?? '', style: t.style ?? '', executions: t.executions, review_html: t.review_html ?? '',
@@ -85,6 +87,7 @@ export default function TradeForm() {
   const attrs = useAttrs()
   const templates = useQuery({ queryKey: ['templates'], queryFn: () => api.get<Record<string, string>>('/api/templates') })
   const [copyOpen, setCopyOpen] = useState(false)
+  const [cardOpen, setCardOpen] = useState(false)
   const tradeId = id ? Number(id) : null
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -200,7 +203,7 @@ export default function TradeForm() {
       account_id: f.account_id, instrument_id: f.instrument!.id, direction: f.direction, entry_at: entryIso,
       exit_at: f.exit_at ? `${f.exit_at}:00` : null, setup: f.setup || null, grade: f.grade, currency: f.currency,
       fx_rate_manual: needsRate ? n(f.fx_rate_manual) : null, risk_pct: (riskPct ?? 0) / 100,
-      entry_price: entry, exit_price: exit, stop_loss: stop, volume: vol, pnl: n(f.pnl) ?? 0, commission: n(f.commission) ?? 0,
+      entry_price: entry, exit_price: exit, stop_loss: stop, volume: vol, leverage: n(f.leverage), pnl: n(f.pnl) ?? 0, commission: n(f.commission) ?? 0,
       plan_followed: f.plan_followed, comment: f.comment || null, tags: f.tags, note_ids: f.note_ids,
       status: f.status, result_r: rMode ? resultR : null, timeframe: f.timeframe || null, style: f.style || null,
       executions: f.executions, review_html: f.review_html,
@@ -265,6 +268,9 @@ export default function TradeForm() {
         )}
         <div className="actions">
           {tradeId !== null && <button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Удалить</button>}
+          {trade.data && (
+            <button type="button" className="btn" onClick={() => setCardOpen(true)} title="Карточка для «поделиться», как у бирж"><Share2 size={15} /> Карточка</button>
+          )}
           {tradeId !== null && activeAccounts.length > 1 && (
             <button type="button" className="btn" onClick={() => setCopyOpen(true)} title="Copy Trade: та же сделка на другом счёте"><Copy size={15} /> На другой счёт</button>
           )}
@@ -386,6 +392,10 @@ export default function TradeForm() {
               <div className="field">
                 <label>Цена выхода</label>
                 <input inputMode="decimal" value={f.exit_price} onChange={(e) => set({ exit_price: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Плечо <span className="muted">(если есть)</span></label>
+                <div className="input-suffix"><input inputMode="decimal" value={f.leverage} onChange={(e) => set({ leverage: e.target.value })} placeholder="нет" /><span>×</span></div>
               </div>
               <div className="field">
                 <label>Объём</label>
@@ -537,6 +547,7 @@ export default function TradeForm() {
       {lightbox !== null && (
         <Lightbox items={lbItems} start={{ item: 0, image: lightbox }} onClose={() => setLightbox(null)} />
       )}
+      {cardOpen && trade.data && <TradeCardModal trade={trade.data} onClose={() => setCardOpen(false)} />}
       {copyOpen && trade.data && (
         <CopyModal trade={trade.data} accounts={activeAccounts.filter((a) => a.id !== trade.data!.account_id)}
           onClose={() => setCopyOpen(false)} onDone={(ids) => { qc.invalidateQueries(); toast('ok', `Создано копий: ${ids.length}`); setCopyOpen(false) }} />

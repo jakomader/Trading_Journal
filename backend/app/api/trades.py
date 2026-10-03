@@ -144,7 +144,7 @@ def copy_trade(trade_id: int, data: CopyIn, session: Session = SessionDep):
             direction=src.direction, setup=src.setup.name if src.setup else None, grade=src.grade,
             currency=src.currency, fx_rate_manual=src.fx_rate_manual,
             risk_pct=src.risk_pct,
-            entry_price=src.entry_price, exit_price=src.exit_price, stop_loss=src.stop_loss, volume=src.volume,
+            entry_price=src.entry_price, exit_price=src.exit_price, stop_loss=src.stop_loss, volume=src.volume, leverage=src.leverage,
             pnl=src.pnl, commission=src.commission, plan_followed=src.plan_followed, comment=src.comment,
             tags=[x.name for x in src.tags], status=src.status,
             result_r=(src.result_r if src.result_r is not None else (src_row.r if src_row else None))

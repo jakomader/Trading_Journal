@@ -135,6 +135,7 @@ export interface Trade {
   exit_price: number | null
   stop_loss: number | null
   volume: number | null
+  leverage: number | null
   pnl: number
   commission: number
   plan_followed: boolean | null

@@ -44,6 +44,7 @@ class TradeIn(BaseModel):
     exit_price: float | None = None
     stop_loss: float | None = None
     volume: float | None = None
+    leverage: float | None = Field(default=None, gt=0, le=1000)
     pnl: float = 0.0
     commission: float = 0.0
     plan_followed: bool | None = None

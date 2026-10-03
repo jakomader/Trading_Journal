@@ -150,5 +150,5 @@ def test_export_without_images_and_combined_and_csv(client):
     assert {"Excel", "USD"} <= set(accounts)
     csv = client.get("/api/export/csv", params={"account_id": rep["account_id"]}).content.decode("utf-8-sig")
     head = csv.splitlines()[0].split(";")
-    assert head[:3] == ["№", "Дата", "День недели"] and "Модели входа" in head and len(head) == 65
-    assert len(export_svc.JOURNAL_WIDTHS) == len(export_svc.JOURNAL_BASE) + len(export_svc.JOURNAL_EXTRA) == 65
+    assert head[:3] == ["№", "Дата", "День недели"] and "Модели входа" in head and len(head) == 66
+    assert len(export_svc.JOURNAL_WIDTHS) == len(export_svc.JOURNAL_BASE) + len(export_svc.JOURNAL_EXTRA) == 66

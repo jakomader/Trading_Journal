@@ -169,6 +169,7 @@ class Trade(Base):
     exit_price: Mapped[float | None] = mapped_column(Float)
     stop_loss: Mapped[float | None] = mapped_column(Float)
     volume: Mapped[float | None] = mapped_column(Float)
+    leverage: Mapped[float | None] = mapped_column(Float)  # плечо (для доходности на маржу, как в карточке биржи)
     pnl: Mapped[float] = mapped_column(Float, default=0.0)
     commission: Mapped[float] = mapped_column(Float, default=0.0)
     plan_followed: Mapped[bool | None] = mapped_column(Boolean)

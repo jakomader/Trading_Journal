@@ -405,3 +405,31 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cal-t:hover { background: var(--surface-3); }
 .star { color: var(--muted); cursor: pointer; background: none; border: 0; padding: 2px; display: grid; place-items: center; }
 .star.on { color: var(--warn); }
+
+/* --- Карточка сделки (как у бирж) — всегда тёмная, независимо от темы ---- */
+.share-card { width: 460px; background: #000; color: #fff; border-radius: 22px; padding: 26px 26px 0; overflow: hidden;
+  font-family: 'Nunito Sans Variable', system-ui, sans-serif; box-shadow: 0 0 0 1px rgba(255,255,255,.08);
+  background-image: radial-gradient(420px 260px at 100% 0%, rgba(57,135,229,.18), transparent 70%); }
+.sc-top { display: flex; align-items: center; justify-content: space-between; }
+.sc-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; letter-spacing: -0.01em; }
+.sc-logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 900;
+  background: linear-gradient(135deg, #3b82f6, #2747c9); }
+.sc-chip { background: #1c1d22; color: #e8eaf0; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 14px; }
+.sc-date { color: #8a8f9c; font-size: 14px; margin-top: 6px; }
+.sc-body { position: relative; margin-top: 38px; min-height: 180px; }
+.sc-left { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; }
+.sc-sym { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 800; }
+.sc-sym .logo { background: #1c1d22; color: #aaa; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-size: 11px; }
+.sc-sym .logo img { width: 100%; height: 100%; object-fit: cover; }
+.sc-exch { font-size: 13px; color: #8a8f9c; font-weight: 700; margin-left: 2px; }
+.sc-dir { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 700; color: #b9bdc8; }
+.sc-sep { width: 1px; height: 18px; background: #3a3d45; display: inline-block; }
+.sc-big { font-size: 54px; font-weight: 900; letter-spacing: -0.02em; line-height: 1.05; }
+.sc-metric { font-size: 12px; color: #6f7480; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.sc-curve { position: absolute; right: -10px; bottom: -6px; z-index: 0; opacity: .95; }
+.sc-rows { margin-top: 26px; display: grid; gap: 10px; padding-bottom: 22px; }
+.sc-rows div { display: grid; grid-template-columns: 150px 1fr; font-size: 17px; }
+.sc-rows span { color: #8a8f9c; }
+.sc-rows b { font-weight: 700; }
+.sc-foot { margin: 0 -26px; padding: 14px 26px; background: #f4f5f7; color: #111; font-size: 14px; font-weight: 700; display: flex; justify-content: space-between; gap: 10px; }
+.sc-ok { color: #0b7d0b; white-space: nowrap; }

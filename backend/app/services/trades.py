@@ -379,6 +379,7 @@ def apply_payload(session: Session, trade: Trade, data) -> list[str]:
     trade.exit_price = data.exit_price
     trade.stop_loss = data.stop_loss
     trade.volume = data.volume
+    trade.leverage = data.leverage
     trade.pnl = data.pnl
     trade.commission = data.commission or 0.0
     trade.plan_followed = data.plan_followed
@@ -494,6 +495,7 @@ def trade_out(t: Trade, row: calc.Row | None, s: calc.CalcSettings, full: bool =
         "exit_price": t.exit_price,
         "stop_loss": t.stop_loss,
         "volume": t.volume,
+        "leverage": t.leverage,
         "pnl": t.pnl,
         "commission": t.commission,
         "plan_followed": t.plan_followed,
