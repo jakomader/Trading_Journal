@@ -16,6 +16,15 @@ import SettingsPage from './pages/Settings'
 import Stats from './pages/Stats'
 import TradeForm from './pages/TradeForm'
 import Trades from './pages/Trades'
+import Budgets from './pages/fin/Budgets'
+import Capital from './pages/fin/Capital'
+import Debts from './pages/fin/Debts'
+import FinSettings from './pages/fin/FinSettings'
+import Investments from './pages/fin/Investments'
+import Operations from './pages/fin/Operations'
+import Periods from './pages/fin/Periods'
+import RecurringPage from './pages/fin/Recurring'
+import Wallets from './pages/fin/Wallets'
 import { AppProvider, ToastProvider } from './store'
 
 const qc = new QueryClient({
@@ -30,7 +39,16 @@ createRoot(document.getElementById('root')!).render(
           <BrowserRouter>
             <Routes>
               <Route element={<Layout />}>
-                <Route index element={<Dashboard />} />
+                <Route index element={<Capital />} />
+                <Route path="fin/operations" element={<Operations />} />
+                <Route path="fin/wallets" element={<Wallets />} />
+                <Route path="fin/budgets" element={<Budgets />} />
+                <Route path="fin/recurring" element={<RecurringPage />} />
+                <Route path="fin/debts" element={<Debts />} />
+                <Route path="fin/investments" element={<Investments />} />
+                <Route path="fin/periods" element={<Periods />} />
+                <Route path="fin/settings" element={<FinSettings />} />
+                <Route path="trading" element={<Dashboard />} />
                 <Route path="trades" element={<Trades />} />
                 <Route path="trades/new" element={<TradeForm />} />
                 <Route path="trades/:id" element={<TradeForm />} />

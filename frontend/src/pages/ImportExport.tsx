@@ -303,6 +303,73 @@ function CsvImport() {
   )
 }
 
+interface FinImportReport {
+  added: number; duplicates: number; wallets: string[]; categories: string[]; goals: number; initial: number; start: string
+  errors: string[]; skipped_sheets: string[]
+}
+
+/** Личные финансы: импорт книги «Личные финансы» и отчёт по её шаблону. */
+function FinanceIO() {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [range, setRange] = useState({ from: '', to: '' })
+  const [wallet, setWallet] = useState('Карта')
+  const [busy, setBusy] = useState(false)
+  const [rep, setRep] = useState<FinImportReport | null>(null)
+  const upload = async (f: File) => {
+    setBusy(true)
+    setRep(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', f)
+      const r = await api.post<FinImportReport>('/api/fin/import/xlsx', fd, { initial_wallet: wallet })
+      setRep(r)
+      qc.invalidateQueries()
+    } catch (e) {
+      toast('error', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="card">
+      <div className="card-head"><FileSpreadsheet size={18} /><h3>Личные финансы</h3><span className="hint">книга «Личные финансы» (.xlsx)</span></div>
+      <div className="grid grid-2">
+        <div className="stack">
+          <b className="small">Экспорт отчёта</b>
+          <div className="row wrap">
+            <input type="date" style={{ width: 150 }} value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="С даты" />
+            <input type="date" style={{ width: 150 }} value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} aria-label="По дату" />
+            <a className="btn btn-primary" href={downloadUrl('/api/fin/export/xlsx', { date_from: range.from, date_to: range.to })}><Download size={15} /> Отчёт Excel</a>
+          </div>
+          <div className="small muted">Листы как в книге: Дашборд, Цели, Операции, Неделя, Квартал, Год — плюс Месяц, кошельки, торговые счета,
+            бюджеты, регулярные платежи, долги и инвестиции. Трейдинг — по журналу сделок. Пустые даты — весь период.</div>
+        </div>
+        <div className="stack">
+          <b className="small">Импорт книги</b>
+          <div className="row wrap">
+            <div className="field" style={{ width: 200 }}><label>Начальный капитал → кошелёк</label><input value={wallet} onChange={(e) => setWallet(e.target.value)} /></div>
+            <label className="btn" style={{ alignSelf: 'flex-end' }}>
+              {busy ? <div className="spinner" /> : <Upload size={15} />} Выбрать файл
+              <input type="file" accept=".xlsx" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            </label>
+          </div>
+          <div className="small muted">Операции → кошельки по столбцу «Способ», категории, цели периодов и цели по умолчанию.
+            Повторный импорт пропускает уже загруженные строки. Лист «Фьючерсы» не импортируется.</div>
+        </div>
+      </div>
+      {rep && (
+        <div className="stack" style={{ marginTop: 12 }}>
+          <div className="ok-box">Операций: {rep.added} · пропущено дублей: {rep.duplicates} · целей периодов: {rep.goals}
+            {rep.initial ? ` · начальный капитал ${num(rep.initial, 2)} ₽ на ${rep.start}` : ''}
+            {rep.wallets.length ? ` · новые кошельки: ${rep.wallets.join(', ')}` : ''}{rep.categories.length ? ` · новые категории: ${rep.categories.join(', ')}` : ''}</div>
+          {rep.errors.length > 0 && <div className="warn-box">{rep.errors.slice(0, 10).map((x) => <div key={x}>{x}</div>)}</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Backups() {
   const toast = useToast()
   const q = useQuery({ queryKey: ['backups'], queryFn: () => api.get<{ name: string; size: number; created: string }[]>('/api/backup') })
@@ -342,7 +409,7 @@ export default function ImportExport() {
       <div className="page-head"><h1>Импорт и экспорт</h1></div>
       <div className="stack">
         <div className="card">
-          <div className="card-head"><Download size={18} /><h3>Экспорт</h3><span className="hint">текущий счёт, валюта и фильтры</span></div>
+          <div className="card-head"><Download size={18} /><h3>Экспорт журнала сделок</h3><span className="hint">текущий счёт, валюта и фильтры</span></div>
           <div className="row wrap">
             <a className="btn btn-primary" href={downloadUrl('/api/export/xlsx', params)}><FileSpreadsheet size={15} /> Полная книга Excel (.xlsx) со скриншотами</a>
             <a className="btn" href={downloadUrl('/api/export/xlsx', { ...params, images: 'false' })}><FileSpreadsheet size={15} /> Excel без картинок (лёгкий)</a>
@@ -356,6 +423,7 @@ export default function ImportExport() {
         </div>
         <ExcelImport />
         <CsvImport />
+        <FinanceIO />
         <Backups />
       </div>
     </>

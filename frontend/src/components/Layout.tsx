@@ -1,25 +1,50 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  BookOpen, ChartCandlestick, ChartLine, FileSpreadsheet, Goal, House, List, Moon, Plus, Search, Settings,
-  ShieldAlert, Sun, Wallet,
+  BookOpen, BriefcaseBusiness, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileSpreadsheet, Goal, HandCoins,
+  Landmark, LayoutDashboard, List, Moon, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Sun,
+  Wallet, WalletCards,
 } from 'lucide-react'
-import { useEffect, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import OperationModal from './fin/OperationModal'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAccounts, useApp, useCurrentAccount } from '../store'
 import type { Currency, LimitsStatus } from '../types'
 
-const NAV: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
-  { to: '/', label: 'Дашборд', icon: <House size={20} />, end: true },
-  { to: '/trades', label: 'Журнал сделок', icon: <List size={20} /> },
-  { to: '/stats', label: 'Статистика по периодам', icon: <ChartCandlestick size={20} /> },
-  { to: '/charts', label: 'Графики', icon: <ChartLine size={20} /> },
-  { to: '/limits', label: 'Лимиты', icon: <ShieldAlert size={20} /> },
-  { to: '/goals', label: 'Цели', icon: <Goal size={20} /> },
-  { to: '/notes', label: 'Заметки и разборы', icon: <BookOpen size={20} /> },
-  { to: '/portfolio', label: 'Счета и портфель', icon: <Wallet size={20} /> },
-  { to: '/import', label: 'Импорт / экспорт', icon: <FileSpreadsheet size={20} /> },
+type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean }
+
+const NAV: { caption: string; items: NavItem[] }[] = [
+  { caption: '', items: [{ to: '/', label: 'Капитал', icon: <Landmark size={20} />, end: true }] },
+  {
+    caption: 'Деньги',
+    items: [
+      { to: '/fin/operations', label: 'Операции', icon: <Receipt size={20} /> },
+      { to: '/fin/wallets', label: 'Кошельки', icon: <WalletCards size={20} /> },
+      { to: '/fin/budgets', label: 'Бюджеты', icon: <ChartPie size={20} /> },
+      { to: '/fin/recurring', label: 'Регулярные платежи', icon: <Repeat size={20} /> },
+      { to: '/fin/debts', label: 'Долги и кредиты', icon: <HandCoins size={20} /> },
+      { to: '/fin/investments', label: 'Инвестиции', icon: <BriefcaseBusiness size={20} /> },
+      { to: '/fin/periods', label: 'Периоды и цели', icon: <CalendarRange size={20} /> },
+    ],
+  },
+  {
+    caption: 'Трейд',
+    items: [
+      { to: '/trading', label: 'Дашборд трейдинга', icon: <LayoutDashboard size={20} /> },
+      { to: '/trades', label: 'Журнал сделок', icon: <List size={20} /> },
+      { to: '/stats', label: 'Статистика по периодам', icon: <ChartCandlestick size={20} /> },
+      { to: '/charts', label: 'Графики', icon: <ChartLine size={20} /> },
+      { to: '/limits', label: 'Лимиты', icon: <ShieldAlert size={20} /> },
+      { to: '/goals', label: 'Цели трейдинга', icon: <Goal size={20} /> },
+      { to: '/notes', label: 'Заметки и разборы', icon: <BookOpen size={20} /> },
+      { to: '/portfolio', label: 'Торговые счета', icon: <Wallet size={20} /> },
+    ],
+  },
+  { caption: '', items: [{ to: '/import', label: 'Импорт / экспорт', icon: <FileSpreadsheet size={20} /> }] },
 ]
+
+/** Раздел «Финансы» — главная «Капитал» и страницы /fin/*; остальное — трейдинг. */
+export const isFinancePath = (path: string) => path === '/' || path.startsWith('/fin')
 
 export function useLimits() {
   const { accountId } = useApp()
@@ -85,6 +110,8 @@ export default function Layout() {
   const nav = useNavigate()
   const loc = useLocation()
   const { theme, toggleTheme } = useApp()
+  const [addOp, setAddOp] = useState(false)
+  const finance = isFinancePath(loc.pathname)
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -92,10 +119,12 @@ export default function Layout() {
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'n' || e.key === 'т') { e.preventDefault(); nav('/trades/new') }
+      if (e.key === 'o' || e.key === 'щ') { e.preventDefault(); setAddOp(true) }
       if (e.key === '/') { e.preventDefault(); nav('/notes?search=1') }
       if (e.key === 'g' || e.key === 'п') {
         const next = (ev: KeyboardEvent) => {
-          const map: Record<string, string> = { d: '/', t: '/trades', s: '/stats', c: '/charts', l: '/limits', n: '/notes' }
+          const map: Record<string, string> = { k: '/', o: '/fin/operations', w: '/fin/wallets', b: '/fin/budgets', p: '/fin/periods',
+            d: '/trading', t: '/trades', s: '/stats', c: '/charts', l: '/limits', n: '/notes' }
           if (map[ev.key]) nav(map[ev.key])
           window.removeEventListener('keydown', next)
         }
@@ -111,17 +140,28 @@ export default function Layout() {
     <div className="app">
       <aside className="sidebar">
         <div className="logo">TJ</div>
-        {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label={n.label}>
-            {n.icon}
-            <span className="tip">{n.label}</span>
-          </NavLink>
-        ))}
+        <div className="nav-scroll">
+          {NAV.map((g, gi) => (
+            <Fragment key={gi}>
+              {gi > 0 && <div className="nav-group" title={g.caption} />}
+              {g.items.map((n) => (
+                <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label={n.label}>
+                  {n.icon}
+                  <span className="tip">{n.label}</span>
+                </NavLink>
+              ))}
+            </Fragment>
+          ))}
+        </div>
         <div className="spacer" />
         <button className="nav-link" style={{ border: 0, background: 'transparent', cursor: 'pointer' }} onClick={toggleTheme} aria-label="Тема">
           {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
           <span className="tip">{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>
         </button>
+        <NavLink to="/fin/settings" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label="Настройки финансов">
+          <SlidersHorizontal size={19} />
+          <span className="tip">Настройки финансов</span>
+        </NavLink>
         <NavLink to="/settings" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label="Настройки">
           <Settings size={20} />
           <span className="tip">Настройки</span>
@@ -129,21 +169,24 @@ export default function Layout() {
       </aside>
       <div className="main">
         <header className="topbar">
-          <AccountSwitch />
-          <LimitPill />
+          {finance ? <b className="topbar-title">Личные финансы</b> : <><AccountSwitch /><LimitPill /></>}
           <div className="grow" />
           <button className="btn btn-ghost btn-sm" onClick={() => nav('/notes?search=1')} title="Поиск по заметкам и комментариям (/)">
             <Search size={15} /> Поиск <kbd>/</kbd>
           </button>
+          <button className={`btn ${finance ? 'btn-primary' : ''}`} onClick={() => setAddOp(true)} title="Новая операция (O)">
+            <Plus size={16} /> Операция <kbd style={finance ? { color: '#dbe5ff', borderColor: 'rgba(255,255,255,.35)' } : undefined}>O</kbd>
+          </button>
           {loc.pathname !== '/trades/new' && (
-            <button className="btn btn-primary" onClick={() => nav('/trades/new')} title="Новая сделка (N)">
-              <Plus size={16} /> Сделка <kbd style={{ color: '#dbe5ff', borderColor: 'rgba(255,255,255,.35)' }}>N</kbd>
+            <button className={`btn ${finance ? '' : 'btn-primary'}`} onClick={() => nav('/trades/new')} title="Новая сделка (N)">
+              <Plus size={16} /> Сделка <kbd style={finance ? undefined : { color: '#dbe5ff', borderColor: 'rgba(255,255,255,.35)' }}>N</kbd>
             </button>
           )}
         </header>
         <main className="content">
           <Outlet />
         </main>
+        {addOp && <OperationModal onClose={() => setAddOp(false)} />}
       </div>
     </div>
   )

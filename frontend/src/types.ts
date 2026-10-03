@@ -28,6 +28,7 @@ export interface Account {
   position: number
   archived: boolean
   status: AccountStatus
+  in_capital: boolean
   trades: number
   open_trades: number
   balance: number
@@ -47,6 +48,7 @@ export interface CashFlow {
   amount: number
   kind: 'deposit' | 'withdrawal' | 'payout'
   comment: string | null
+  fin_operation_id: number | null
 }
 
 export interface AccountBrief {

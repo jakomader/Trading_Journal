@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeftRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { Loading, Modal } from '../components/ui'
 import { ACCOUNT_STATUS_RU, fmtDate, fmtDateTime, money, num, pct, toLocalInput } from '../format'
@@ -30,7 +30,7 @@ const STATUSES = Object.entries(ACCOUNT_STATUS_RU) as [AccountStatus, string][]
 type Draft = {
   name: string; base_currency: Currency; broker: string; description: string; color: string; initial_deposit: string
   limit_day: string; limit_week: string; limit_quarter: string; near_ratio: string; goal_week: string; goal_year: string
-  grade_risk: Record<Grade, string>; archived: boolean; status: AccountStatus
+  grade_risk: Record<Grade, string>; archived: boolean; status: AccountStatus; in_capital: boolean
 }
 
 const p100 = (v: number) => String(+(v * 100).toFixed(6))
@@ -42,6 +42,7 @@ const toDraft = (a?: Account): Draft => ({
   grade_risk: Object.fromEntries(GRADES.map((g) => [g, p100(a?.grade_risk?.[g] ?? { 'A+': 0.02, A: 0.015, 'B+': 0.01, B: 0.005 }[g])])) as Record<Grade, string>,
   archived: a?.archived ?? false,
   status: a?.status ?? 'ongoing',
+  in_capital: a?.in_capital ?? true,
 })
 const num_ = (s: string) => Number(String(s).replace(',', '.'))
 
@@ -58,7 +59,7 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
       initial_deposit: num_(d.initial_deposit || '0'), limit_day: num_(d.limit_day) / 100, limit_week: num_(d.limit_week) / 100,
       limit_quarter: num_(d.limit_quarter) / 100, near_ratio: num_(d.near_ratio) / 100, goal_week: num_(d.goal_week) / 100,
       goal_year: num_(d.goal_year) / 100, grade_risk: Object.fromEntries(GRADES.map((g) => [g, num_(d.grade_risk[g]) / 100])),
-      archived: d.archived, status: d.status,
+      archived: d.archived, status: d.status, in_capital: d.in_capital,
     }
     try {
       const saved = account ? await api.put<Account>(`/api/accounts/${account.id}`, body) : await api.post<Account>('/api/accounts', body)
@@ -114,6 +115,11 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
         <div className="span-4 sep" />
         {pctField('Цель: доходность в неделю', 'goal_week', `≈ ${pct((1 + num_(d.goal_week) / 100) ** 52 - 1, 0)} годовых`)}
         {pctField('Цель: доходность в год', 'goal_year', `≈ ${pct((1 + num_(d.goal_year) / 100) ** (1 / 52) - 1, 2)} в неделю`)}
+        <div className="field span-2">
+          <label>Личные финансы</label>
+          <label className="row"><input type="checkbox" checked={d.in_capital} onChange={(e) => set({ in_capital: e.target.checked })} /> баланс счёта входит в капитал</label>
+          <span className="help">снимите для проп-счёта: тогда выплаты — доход, оплата челленджа — расход</span>
+        </div>
         {account && (
           <div className="field">
             <label>Архив</label>
@@ -179,7 +185,7 @@ export default function Portfolio() {
               </thead>
               <tbody>
                 {d.accounts.map((a) => (
-                  <tr key={a.id} className="clickable" style={{ opacity: a.archived ? 0.5 : 1 }} onClick={() => { setAccountId(a.id); nav('/') }}>
+                  <tr key={a.id} className="clickable" style={{ opacity: a.archived ? 0.5 : 1 }} onClick={() => { setAccountId(a.id); nav('/trading') }}>
                     <td><span className="row"><i className="acc-dot" style={{ background: a.color ?? 'var(--s1)' }} /><b>{a.name}</b>{a.archived && <span className="badge"><Archive size={11} /> архив</span>}</span>
                       <div className="small muted">{[a.broker, ACCOUNT_STATUS_RU[a.status]].filter(Boolean).join(' · ')}{a.open_trades ? ` · открытых: ${a.open_trades}` : ''}</div></td>
                     <td><span className="badge">{a.base_currency}</span></td>
@@ -264,8 +270,10 @@ function CashFlowsModal({ account, onClose }: { account: Account; onClose: () =>
                 <td className="nowrap">{fmtDateTime(f.at)}</td>
                 <td>{FLOW_KIND[f.kind]}</td>
                 <td className={`r num ${f.amount >= 0 ? 'pos' : 'neg'}`}>{money(f.amount, account.base_currency, { sign: true })}</td>
-                <td className="small">{f.comment}</td>
-                <td className="r"><button className="icon-btn" onClick={() => del(f)} title="Удалить"><Trash2 size={13} /></button></td>
+                <td className="small">{f.comment}{f.fin_operation_id && <span className="badge badge-blue" style={{ marginLeft: 6 }}>из «Финансов»</span>}</td>
+                <td className="r">{f.fin_operation_id
+                  ? <Link to="/fin/operations" className="small" title="Создано операцией в разделе «Финансы» — меняется там">в операциях</Link>
+                  : <button className="icon-btn" onClick={() => del(f)} title="Удалить"><Trash2 size={13} /></button>}</td>
               </tr>
             ))}
           </tbody>

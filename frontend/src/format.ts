@@ -4,16 +4,16 @@ import type { Currency, Direction, GoalState, LimitState, MediaKind, Outcome } f
 
 dayjs.locale('ru')
 
-const nf2 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
+const nf2 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const nfAny = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 8 })
 
 export const CURRENCY_SIGN: Record<Currency, string> = { RUB: '₽', USD: '$', USDT: 'USDT' }
 
-export function money(v: number | null | undefined, ccy: Currency = 'RUB', opts: { sign?: boolean; compact?: boolean } = {}): string {
+export function money(v: number | null | undefined, ccy: Currency = 'RUB', opts: { sign?: boolean; compact?: boolean; int?: boolean } = {}): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '—'
-  const abs = Math.abs(v)
-  const body = opts.compact && abs >= 10000 ? compact(abs) : nf2.format(abs)
+  const abs = opts.int ? Math.round(Math.abs(v)) : Math.abs(v)
+  const body = opts.compact && abs >= 10000 ? compact(abs) : opts.int ? nf0.format(abs) : nf2.format(abs)
   const s = v < 0 ? '−' : opts.sign && v > 0 ? '+' : ''
   if (ccy === 'USD') return `${s}$${body}`
   return `${s}${body} ${CURRENCY_SIGN[ccy] ?? ccy}`

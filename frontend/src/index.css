@@ -433,3 +433,30 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sc-rows b { font-weight: 700; }
 .sc-foot { margin: 0 -26px; padding: 14px 26px; background: #f4f5f7; color: #111; font-size: 14px; font-weight: 700; display: flex; justify-content: space-between; gap: 10px; }
 .sc-ok { color: #0b7d0b; white-space: nowrap; }
+
+/* --- Финансы ------------------------------------------------------------------ */
+.stackbar { display: flex; gap: 2px; height: 12px; border-radius: 99px; overflow: hidden; background: var(--surface-3); margin-bottom: 14px; }
+.stackbar > span { display: block; height: 100%; }
+.comp-groups { display: flex; flex-direction: column; gap: 12px; }
+.comp-head { font-size: 13px; margin-bottom: 4px; }
+.comp-item { font-size: 13px; padding: 4px 0 4px 18px; color: var(--text-2); border-radius: 8px; }
+.comp-item:hover { color: var(--text); text-decoration: none; background: var(--surface-2); }
+.grow { flex: 1; }
+.nav-group { width: 32px; height: 1px; background: var(--border-strong); margin: 5px 0; flex: none; }
+.wallet-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.wallet-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; cursor: pointer; min-width: 0; }
+.wallet-card:hover { border-color: var(--border-strong); }
+.wallet-card .w-top { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.wallet-card .w-name { font-weight: 800; font-size: 15px; margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wallet-card .w-bal { font-size: 22px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.wallet-card .w-foot { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.wallet-card .w-stripe { position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; }
+.op-amt { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inline-num { width: 96px; min-height: 30px; padding: 4px 8px; text-align: right; }
+.nav-scroll { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.sidebar { gap: 2px; padding: 12px 0; }
+.sidebar .logo { margin-bottom: 8px; }
+.sidebar .nav-link { height: 36px; }
+.topbar-title { font-size: 15px; }
+.table tr.day-row td { background: var(--surface-2); padding: 8px 12px; font-size: 13px; }
+.clip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
