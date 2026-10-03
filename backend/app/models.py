@@ -79,6 +79,8 @@ class Account(Base):
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     # not_started | demo | ongoing | live | waiting_payment (как статусы Accounts в Notion)
     status: Mapped[str] = mapped_column(String(24), default="ongoing", server_default="ongoing")
+    # Входит ли счёт в личный капитал (проп-счёт — обычно нет: это деньги фирмы)
+    in_capital: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
 
     cash_flows: Mapped[list["CashFlow"]] = relationship(
@@ -154,7 +156,7 @@ class Trade(Base):
     entry_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     exit_at: Mapped[datetime | None] = mapped_column(DateTime)
     instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id"))
-    direction: Mapped[str] = mapped_column(String(8))  # long | short
+    direction: Mapped[str | None] = mapped_column(String(8))  # long | short | None (быстрый ввод результата)
     setup_id: Mapped[int | None] = mapped_column(ForeignKey("setups.id", ondelete="SET NULL"))
     grade: Mapped[str | None] = mapped_column(String(4))  # A+ | A | B+ | B
     currency: Mapped[str] = mapped_column(String(4), default="RUB")  # RUB | USD | USDT
@@ -267,3 +269,147 @@ class CsvMapping(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128), unique=True)
     mapping: Mapped[dict] = mapped_column(JSON)
+
+
+# ---------------------------------------------------------------------------
+# Личные финансы
+# ---------------------------------------------------------------------------
+
+
+class Wallet(Base):
+    """Кошелёк: карта, наличные, банковский/брокерский счёт, крипта."""
+
+    __tablename__ = "wallets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    kind: Mapped[str] = mapped_column(String(16), default="card")  # card|cash|bank|broker|crypto|other
+    currency: Mapped[str] = mapped_column(String(4), default="RUB")
+    initial_balance: Mapped[float] = mapped_column(Float, default=0.0)
+    opened_at: Mapped[date] = mapped_column(Date)
+    in_capital: Mapped[bool] = mapped_column(Boolean, default=True)
+    color: Mapped[str | None] = mapped_column(String(16))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+
+
+class FinCategory(Base):
+    __tablename__ = "fin_categories"
+    __table_args__ = (UniqueConstraint("kind", "name", name="uq_fin_category_kind_name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # income | expense
+    name: Mapped[str] = mapped_column(String(128))
+    color: Mapped[str | None] = mapped_column(String(16))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class FinDebt(Base):
+    """Долг или кредит. borrowed — я должен, lent — мне должны."""
+
+    __tablename__ = "fin_debts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    direction: Mapped[str] = mapped_column(String(8), default="borrowed")
+    currency: Mapped[str] = mapped_column(String(4), default="RUB")
+    initial_balance: Mapped[float] = mapped_column(Float, default=0.0)  # остаток на дату открытия без операции
+    opened_at: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    interest_rate: Mapped[float | None] = mapped_column(Float)  # годовая, доля
+    monthly_payment: Mapped[float | None] = mapped_column(Float)
+    closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+
+
+class FinHolding(Base):
+    """Инвест-позиция: акция, облигация, фонд, крипта, вклад."""
+
+    __tablename__ = "fin_holdings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    instrument_id: Mapped[int | None] = mapped_column(ForeignKey("instruments.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(16), default="stock")  # stock|bond|fund|crypto|deposit|other
+    currency: Mapped[str] = mapped_column(String(4), default="RUB")
+    price: Mapped[float | None] = mapped_column(Float)  # текущая цена за единицу (для вклада — стоимость)
+    price_at: Mapped[datetime | None] = mapped_column(DateTime)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+
+    instrument: Mapped[Instrument | None] = relationship(lazy="joined")
+
+
+class FinRecurring(Base):
+    """Регулярный платёж/поступление."""
+
+    __tablename__ = "fin_recurring"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(8), default="expense")  # income | expense | transfer
+    amount: Mapped[float] = mapped_column(Float)
+    wallet_id: Mapped[int | None] = mapped_column(ForeignKey("wallets.id", ondelete="SET NULL"))
+    to_wallet_id: Mapped[int | None] = mapped_column(ForeignKey("wallets.id", ondelete="SET NULL"))
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("fin_categories.id", ondelete="SET NULL"))
+    every: Mapped[int] = mapped_column(Integer, default=1)
+    unit: Mapped[str] = mapped_column(String(8), default="month")  # day | week | month | year
+    next_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    auto_create: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    comment: Mapped[str | None] = mapped_column(Text)
+
+
+class FinOperation(Base):
+    """Операция: доход, расход, перевод, долг, инвестиция."""
+
+    __tablename__ = "fin_operations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    kind: Mapped[str] = mapped_column(String(10), index=True)  # income|expense|transfer|debt|invest
+    # income/expense/debt/invest — кошелёк операции; transfer — кошелёк-источник (или None, если источник — торговый счёт)
+    wallet_id: Mapped[int | None] = mapped_column(ForeignKey("wallets.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[float] = mapped_column(Float)  # > 0, в валюте кошелька (для перевода — списано)
+    flow: Mapped[str | None] = mapped_column(String(3))  # debt/invest: in — деньги пришли в кошелёк, out — ушли
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("fin_categories.id", ondelete="SET NULL"), index=True)
+    description: Mapped[str | None] = mapped_column(String(255))
+    comment: Mapped[str | None] = mapped_column(Text)
+    # перевод
+    to_wallet_id: Mapped[int | None] = mapped_column(ForeignKey("wallets.id", ondelete="CASCADE"))
+    to_amount: Mapped[float | None] = mapped_column(Float)  # зачислено в валюте получателя
+    trading_account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    cash_flow_id: Mapped[int | None] = mapped_column(ForeignKey("cash_flows.id", ondelete="SET NULL"))
+    # связи
+    debt_id: Mapped[int | None] = mapped_column(ForeignKey("fin_debts.id", ondelete="CASCADE"))
+    holding_id: Mapped[int | None] = mapped_column(ForeignKey("fin_holdings.id", ondelete="CASCADE"))
+    quantity: Mapped[float | None] = mapped_column(Float)  # invest: количество бумаг
+    recurring_id: Mapped[int | None] = mapped_column(ForeignKey("fin_recurring.id", ondelete="SET NULL"))
+    import_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
+
+    wallet: Mapped[Wallet | None] = relationship(foreign_keys=[wallet_id], lazy="joined")
+    to_wallet: Mapped[Wallet | None] = relationship(foreign_keys=[to_wallet_id], lazy="joined")
+    category: Mapped[FinCategory | None] = relationship(lazy="joined")
+    trading_account: Mapped[Account | None] = relationship(lazy="joined")
+    debt: Mapped[FinDebt | None] = relationship(lazy="joined")
+    holding: Mapped[FinHolding | None] = relationship(lazy="joined")
+
+
+class FinBudget(Base):
+    """Месячный бюджет категории расходов. month=None — для всех месяцев, иначе — на конкретный месяц."""
+
+    __tablename__ = "fin_budgets"
+    __table_args__ = (UniqueConstraint("category_id", "month", name="uq_fin_budget_cat_month"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("fin_categories.id", ondelete="CASCADE"))
+    month: Mapped[date | None] = mapped_column(Date)
+    amount: Mapped[float] = mapped_column(Float)
+
+
+class FinPeriodGoal(Base):
+    """Целевые сбережения конкретного периода (синяя ячейка в строке листа книги)."""
+
+    __tablename__ = "fin_period_goals"
+    __table_args__ = (UniqueConstraint("kind", "start", name="uq_fin_goal_kind_start"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # week | month | quarter | year
+    start: Mapped[date] = mapped_column(Date)
+    target: Mapped[float] = mapped_column(Float)
