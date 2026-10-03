@@ -1,0 +1,356 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Archive, Download, FileSpreadsheet, Upload } from 'lucide-react'
+import { Fragment, useState } from 'react'
+import { api, downloadUrl } from '../api'
+import { fmtDateTime, money, num, pct } from '../format'
+import { useAccounts, useApp, useScopeParams, useToast } from '../store'
+
+interface RowPreview { row: number; data: Record<string, unknown>; errors: string[]; warnings?: string[]; duplicate: boolean }
+interface ExcelPreview {
+  token: string; sheet: string; columns: Record<string, string>; ignored_columns: string[]; params: Record<string, number>
+  total: number; valid: number; duplicates: number; errors: number; images: number; rows: RowPreview[]
+}
+interface Report {
+  account_id: number; account_name?: string; imported: number; duplicates_skipped: number
+  errors: { row: number; errors: string[] }[]; warnings: string[]; media?: number
+}
+interface CsvPreview {
+  token: string; headers: string[]; delimiter: string; total: number; sample: string[][]
+  fields: Record<string, string>; required: string[]; suggested: Record<string, string | null>
+  mappings: { id: number; name: string; mapping: { columns?: Record<string, string | null>; options?: Record<string, unknown> } }[]
+  matched_mapping: CsvPreview['mappings'][number] | null
+}
+
+const PARAM_RU: Record<string, string> = {
+  initial_deposit: 'Начальный депозит', default_usd_rate: 'Курс USD/RUB по умолчанию', limit_day: 'Лимит дня',
+  limit_week: 'Лимит недели', limit_quarter: 'Лимит квартала', goal_week: 'Цель в неделю', goal_year: 'Цель в год',
+}
+
+function ReportView({ r }: { r: Report }) {
+  return (
+    <div className="stack" style={{ marginTop: 12 }}>
+      <div className="ok-box">Импортировано сделок: {r.imported}{r.account_name ? ` → счёт «${r.account_name}»` : ''} · пропущено дублей: {r.duplicates_skipped}
+        {r.media ? ` · скриншотов/ссылок: ${r.media}` : ''} · строк с ошибками: {r.errors.length}</div>
+      {r.warnings.length > 0 && <div className="warn-box">{r.warnings.slice(0, 10).map((w) => <div key={w}>{w}</div>)}{r.warnings.length > 10 && <div>… и ещё {r.warnings.length - 10}</div>}</div>}
+      {r.errors.length > 0 && <ErrorsTable errors={r.errors} />}
+    </div>
+  )
+}
+
+function ErrorsTable({ errors }: { errors: { row: number; errors: string[] }[] }) {
+  return (
+    <div className="table-wrap" style={{ maxHeight: 260 }}>
+      <table className="table"><thead><tr><th>Строка</th><th>Ошибки</th></tr></thead>
+        <tbody>{errors.map((e) => <tr key={e.row}><td className="num">{e.row}</td><td className="neg small">{e.errors.join('; ')}</td></tr>)}</tbody>
+      </table>
+    </div>
+  )
+}
+
+function PreviewRows({ rows }: { rows: RowPreview[] }) {
+  const v = (x: unknown) => (x === null || x === undefined || x === '' ? '—' : typeof x === 'number' ? num(x) : Array.isArray(x) ? x.join(', ') : String(x))
+  return (
+    <div className="table-wrap" style={{ maxHeight: 340 }}>
+      <table className="table">
+        <thead><tr><th>Стр.</th><th>Дата</th><th>Инструмент</th><th>Напр.</th><th>Валюта</th><th className="r">Риск</th><th className="r">P&L</th><th className="r">Комиссия</th><th>Статус</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.row}>
+              <td className="num muted">{r.row}</td>
+              <td className="nowrap">{r.data.entry_at ? fmtDateTime(String(r.data.entry_at)) : '—'}</td>
+              <td>{v(r.data.instrument)}</td>
+              <td>{r.data.direction === 'long' ? 'Лонг' : r.data.direction === 'short' ? 'Шорт' : '—'}</td>
+              <td>{v(r.data.currency)}</td>
+              <td className="r num">{typeof r.data.risk_pct === 'number' ? pct(r.data.risk_pct as number, 1) : '—'}</td>
+              <td className="r num">{v(r.data.pnl)}</td>
+              <td className="r num">{v(r.data.commission)}</td>
+              <td>{r.errors.length ? <span className="neg small">{r.errors.join('; ')}</span> : r.duplicate ? <span className="badge badge-warn">дубль</span> : <span className="badge badge-pos">OK</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function ExcelImport() {
+  const accounts = useAccounts()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const { setAccountId } = useApp()
+  const [prev, setPrev] = useState<ExcelPreview | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [target, setTarget] = useState<string>('new')
+  const [name, setName] = useState('')
+  const [applySettings, setApplySettings] = useState(true)
+  const [blankRate, setBlankRate] = useState<'default' | 'cbr'>('default')
+  const [fetchPreviews, setFetchPreviews] = useState(false)
+  const [report, setReport] = useState<Report | null>(null)
+
+  const upload = async (f: File, acc = target) => {
+    setBusy(true)
+    setReport(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', f)
+      setPrev(await api.post<ExcelPreview>('/api/import/excel/preview', fd, { account_id: acc === 'new' ? undefined : acc }))
+    } catch (e) {
+      toast('error', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const commit = async () => {
+    if (!prev) return
+    setBusy(true)
+    try {
+      const r = await api.post<Report>('/api/import/excel/commit', {
+        token: prev.token, account_id: target === 'new' ? null : Number(target), account_name: name || null,
+        apply_settings: applySettings, blank_rate: blankRate, fetch_previews: fetchPreviews, skip_duplicates: true,
+      })
+      setReport(r)
+      setPrev(null)
+      setAccountId(r.account_id)
+      qc.invalidateQueries()
+    } catch (e) {
+      toast('error', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-head"><FileSpreadsheet size={18} /><h3>Импорт из Excel-журнала</h3>
+        <span className="hint">лист «Журнал сделок», заголовки в строке 1 — столбцы сопоставляются по названиям, формулы пересчитываются</span></div>
+      <label className="drop" style={{ display: 'block' }}>
+        {busy ? <div className="spinner" style={{ margin: '0 auto' }} /> : <><Upload size={18} /> Выберите файл .xlsx</>}
+        <input type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
+      </label>
+      {prev && (
+        <div className="stack" style={{ marginTop: 14 }}>
+          <div className="stats-grid">
+            <div className="stat"><div className="label">Строк</div><div className="value">{prev.total}</div></div>
+            <div className="stat"><div className="label">Корректных</div><div className="value pos">{prev.valid}</div></div>
+            <div className="stat"><div className="label">Дублей</div><div className={`value ${prev.duplicates ? 'neg' : ''}`}>{prev.duplicates}</div></div>
+            <div className="stat"><div className="label">С ошибками</div><div className={`value ${prev.errors ? 'neg' : ''}`}>{prev.errors}</div></div>
+            <div className="stat"><div className="label">Картинок</div><div className="value">{prev.images}</div></div>
+          </div>
+          <div className="grid grid-2">
+            <div>
+              <div className="small muted" style={{ marginBottom: 6 }}>Сопоставленные столбцы (лист «{prev.sheet}»)</div>
+              <div className="row wrap">{Object.values(prev.columns).map((c) => <span key={c} className="badge badge-pos">{c}</span>)}</div>
+              <div className="small muted" style={{ margin: '10px 0 6px' }}>Пропущены (формулы/служебные — пересчитываются в приложении)</div>
+              <div className="row wrap">{prev.ignored_columns.map((c) => <span key={c} className="badge">{c}</span>)}</div>
+            </div>
+            <div>
+              <div className="small muted" style={{ marginBottom: 6 }}>Параметры из файла</div>
+              <div className="kv">{Object.entries(prev.params).map(([k, v]) => (
+                <Fragment key={k}><span>{PARAM_RU[k] ?? k}</span><span>{k.startsWith('limit') || k.startsWith('goal') ? pct(v, 1) : k === 'initial_deposit' ? money(v, 'RUB') : num(v)}</span></Fragment>
+              ))}</div>
+            </div>
+          </div>
+          <PreviewRows rows={prev.rows.slice(0, 200)} />
+          <div className="form-grid">
+            <div className="field span-2">
+              <label>Куда импортировать</label>
+              <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                <option value="new">Новый рублёвый счёт (параметры из файла)</option>
+                {(accounts.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name} · {a.base_currency}</option>)}
+              </select>
+              {target !== 'new' && <span className="help">Дубли проверяются по выбранному счёту. <button className="btn btn-sm btn-ghost" onClick={() => setPrev(null)}>Загрузить файл заново</button></span>}
+            </div>
+            {target === 'new' && <div className="field span-2"><label>Название счёта</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Excel-журнал" /></div>}
+            <div className="field span-2">
+              <label>Пустой курс USD/RUB</label>
+              <select value={blankRate} onChange={(e) => setBlankRate(e.target.value as 'default' | 'cbr')}>
+                <option value="default">Курс по умолчанию из файла — как считает Excel</option>
+                <option value="cbr">Курс ЦБ на дату сделки</option>
+              </select>
+            </div>
+            <div className="field span-2">
+              <label className="row"><input type="checkbox" checked={applySettings} onChange={(e) => setApplySettings(e.target.checked)} /> Применить параметры файла (депозит, лимиты, цели, курс по умолчанию)</label>
+              <label className="row"><input type="checkbox" checked={fetchPreviews} onChange={(e) => setFetchPreviews(e.target.checked)} /> Скачать превью для ссылок TradingView</label>
+            </div>
+          </div>
+          <div className="row">
+            <button className="btn btn-primary" onClick={commit} disabled={busy || prev.valid === 0}>Импортировать {prev.valid - (target === 'new' ? 0 : prev.duplicates)} сделок</button>
+            <button className="btn" onClick={() => setPrev(null)}>Отмена</button>
+          </div>
+        </div>
+      )}
+      {report && <ReportView r={report} />}
+    </div>
+  )
+}
+
+function CsvImport() {
+  const accounts = useAccounts()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [prev, setPrev] = useState<CsvPreview | null>(null)
+  const [mapping, setMapping] = useState<Record<string, string | null>>({})
+  const [accountId, setAccountId] = useState<string>('')
+  const [opts, setOpts] = useState({ default_currency: 'RUB', default_risk: '', skip_duplicates: true })
+  const [saveAs, setSaveAs] = useState('')
+  const [dry, setDry] = useState<{ total: number; valid: number; duplicates: number; errors: { row: number; errors: string[] }[]; rows: RowPreview[] } | null>(null)
+  const [report, setReport] = useState<Report | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const upload = async (f: File) => {
+    setReport(null); setDry(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', f)
+      const p = await api.post<CsvPreview>('/api/import/csv/preview', fd)
+      setPrev(p)
+      const m = p.matched_mapping
+      setMapping(m?.mapping.columns ?? p.suggested)
+      if (m?.mapping.options) setOpts((o) => ({ ...o, ...(m.mapping.options as object) }))
+      if (!accountId && accounts.data?.[0]) setAccountId(String(accounts.data[0].id))
+    } catch (e) {
+      toast('error', (e as Error).message)
+    }
+  }
+
+  const body = () => ({
+    token: prev!.token, account_id: Number(accountId), mapping,
+    options: { ...opts, default_risk: opts.default_risk ? Number(opts.default_risk.replace(',', '.')) / 100 : null }, save_as: saveAs || null,
+  })
+
+  const runDry = async () => {
+    setBusy(true)
+    try { setDry(await api.post('/api/import/csv/dry-run', body())) } catch (e) { toast('error', (e as Error).message) } finally { setBusy(false) }
+  }
+  const commit = async () => {
+    setBusy(true)
+    try {
+      setReport(await api.post<Report>('/api/import/csv/commit', body()))
+      setPrev(null); setDry(null)
+      qc.invalidateQueries()
+    } catch (e) { toast('error', (e as Error).message) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-head"><FileSpreadsheet size={18} /><h3>Импорт CSV (в т.ч. экспорт базы Notion)</h3>
+        <span className="hint">Notion: ⋯ → Export → Markdown & CSV. Сопоставление столбцов сохраняется как шаблон.</span></div>
+      <label className="drop" style={{ display: 'block' }}>
+        <Upload size={18} /> Выберите файл .csv
+        <input type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
+      </label>
+      {prev && (
+        <div className="stack" style={{ marginTop: 14 }}>
+          <div className="row wrap">
+            <span className="muted small">{prev.total} строк · разделитель «{prev.delimiter === '\t' ? 'TAB' : prev.delimiter}»</span>
+            {prev.mappings.length > 0 && (
+              <select style={{ width: 240, marginLeft: 'auto' }} onChange={(e) => {
+                const m = prev.mappings.find((x) => x.id === Number(e.target.value))
+                if (m) { setMapping(m.mapping.columns ?? {}); if (m.mapping.options) setOpts((o) => ({ ...o, ...(m.mapping.options as object) })) }
+              }} defaultValue={prev.matched_mapping?.id ?? ''}>
+                <option value="">Шаблон сопоставления…</option>
+                {prev.mappings.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            )}
+          </div>
+          {prev.matched_mapping && <div className="ok-box">Применён сохранённый шаблон «{prev.matched_mapping.name}»</div>}
+          <div className="form-grid">
+            {Object.entries(prev.fields).map(([f, label]) => (
+              <div className="field" key={f}>
+                <label>{label}{prev.required.includes(f) ? ' *' : ''}</label>
+                <select value={mapping[f] ?? ''} onChange={(e) => setMapping({ ...mapping, [f]: e.target.value || null })}>
+                  <option value="">— не импортировать —</option>
+                  {prev.headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                </select>
+              </div>
+            ))}
+          </div>
+          <div className="form-grid">
+            <div className="field"><label>Счёт</label>
+              <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                {(accounts.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name} · {a.base_currency}</option>)}
+              </select></div>
+            <div className="field"><label>Валюта, если столбца нет</label>
+              <select value={opts.default_currency} onChange={(e) => setOpts({ ...opts, default_currency: e.target.value })}>
+                {['RUB', 'USD', 'USDT'].map((c) => <option key={c}>{c}</option>)}
+              </select></div>
+            <div className="field"><label>Риск %, если столбца нет</label>
+              <div className="input-suffix"><input value={opts.default_risk} onChange={(e) => setOpts({ ...opts, default_risk: e.target.value })} placeholder="напр. 1" /><span>%</span></div></div>
+            <div className="field"><label>Сохранить шаблон как</label><input value={saveAs} onChange={(e) => setSaveAs(e.target.value)} placeholder="Notion" /></div>
+          </div>
+          <div className="small muted">Образец данных:</div>
+          <div className="table-wrap" style={{ maxHeight: 220 }}>
+            <table className="table"><thead><tr>{prev.headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+              <tbody>{prev.sample.slice(0, 6).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="small">{c.slice(0, 60)}</td>)}</tr>)}</tbody></table>
+          </div>
+          <div className="row">
+            <button className="btn" onClick={runDry} disabled={busy || !accountId}>Проверить</button>
+            <button className="btn btn-primary" onClick={commit} disabled={busy || !accountId || !dry}>Импортировать{dry ? ` ${dry.valid - (opts.skip_duplicates ? dry.duplicates : 0)} сделок` : ''}</button>
+          </div>
+          {dry && (
+            <>
+              <div className={dry.errors.length ? 'warn-box' : 'ok-box'}>Строк: {dry.total} · корректных: {dry.valid} · дублей: {dry.duplicates} · с ошибками: {dry.errors.length}</div>
+              <PreviewRows rows={dry.rows} />
+              {dry.errors.length > 0 && <ErrorsTable errors={dry.errors} />}
+            </>
+          )}
+        </div>
+      )}
+      {report && <ReportView r={report} />}
+    </div>
+  )
+}
+
+function Backups() {
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['backups'], queryFn: () => api.get<{ name: string; size: number; created: string }[]>('/api/backup') })
+  const [busy, setBusy] = useState(false)
+  const make = async () => {
+    setBusy(true)
+    try {
+      const b = await api.post<{ name: string }>('/api/backup')
+      toast('ok', `Бэкап создан: ${b.name}`)
+      q.refetch()
+      window.location.href = `/api/backup/${b.name}`
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="card">
+      <div className="card-head"><Archive size={18} /><h3>Бэкапы</h3><span className="hint">zip папки data/ (база + скриншоты), хранятся в data/backups</span>
+        <div className="right"><button className="btn btn-primary" onClick={make} disabled={busy}>{busy ? <div className="spinner" /> : <Archive size={15} />} Создать бэкап</button></div></div>
+      {(q.data ?? []).length === 0 ? <div className="muted small">Бэкапов пока нет</div> : (
+        <table className="table"><tbody>
+          {q.data!.map((b) => (
+            <tr key={b.name}><td>{b.name}</td><td className="muted">{fmtDateTime(b.created)}</td><td className="r num">{num(b.size / 1024 / 1024, 1)} МБ</td>
+              <td className="r"><a className="btn btn-sm" href={`/api/backup/${b.name}`}><Download size={13} /> Скачать</a></td></tr>
+          ))}
+        </tbody></table>
+      )}
+      <div className="small muted" style={{ marginTop: 8 }}>Восстановление: остановите приложение, распакуйте архив в корень проекта с заменой папки data/ и запустите снова (см. README).</div>
+    </div>
+  )
+}
+
+export default function ImportExport() {
+  const params = useScopeParams()
+  return (
+    <>
+      <div className="page-head"><h1>Импорт и экспорт</h1></div>
+      <div className="stack">
+        <div className="card">
+          <div className="card-head"><Download size={18} /><h3>Экспорт</h3><span className="hint">текущий счёт, валюта и фильтры</span></div>
+          <div className="row wrap">
+            <a className="btn btn-primary" href={downloadUrl('/api/export/xlsx', params)}><FileSpreadsheet size={15} /> Excel (.xlsx): сделки, периоды, лимиты, статистика</a>
+            <a className="btn" href={downloadUrl('/api/export/csv', params)}><Download size={15} /> CSV для русского Excel (UTF-8, «;»)</a>
+          </div>
+        </div>
+        <ExcelImport />
+        <CsvImport />
+        <Backups />
+      </div>
+    </>
+  )
+}

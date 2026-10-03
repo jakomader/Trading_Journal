@@ -1,0 +1,199 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api } from '../api'
+import RichEditor from '../components/RichEditor'
+import { InstrumentLabel, Loading } from '../components/ui'
+import { useSettings, useToast } from '../store'
+import type { Currency, DictItem, Instrument, NoteType } from '../types'
+
+function General() {
+  const s = useSettings()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [rate, setRate] = useState('')
+  const [win, setWin] = useState('')
+  const [ccy, setCcy] = useState<Currency>('RUB')
+  useEffect(() => {
+    if (s.data) { setRate(String(s.data.default_usd_rate)); setWin(String(s.data.rolling_window)); setCcy(s.data.display_currency) }
+  }, [s.data])
+  const save = async () => {
+    try {
+      await api.put('/api/settings', { default_usd_rate: Number(rate.replace(',', '.')), rolling_window: Number(win), display_currency: ccy })
+      qc.invalidateQueries()
+      toast('ok', 'Настройки сохранены')
+    } catch (e) {
+      toast('error', (e as Error).message)
+    }
+  }
+  const refresh = async () => {
+    const r = await api.post<{ updated: number; remaining: number; warning: string | null }>('/api/fx/refresh')
+    toast(r.warning ? 'warn' : 'ok', r.warning ?? `Курсы ЦБ обновлены у ${r.updated} сделок (осталось ${r.remaining})`)
+    qc.invalidateQueries()
+  }
+  if (!s.data) return <Loading />
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Общие</h3><span className="hint">депозит, лимиты, риск по оценкам и цели задаются у каждого счёта</span>
+        <div className="right"><Link className="btn btn-sm" to="/portfolio">Настройки счетов →</Link></div></div>
+      <div className="form-grid">
+        <div className="field">
+          <label>Курс USD/RUB по умолчанию</label>
+          <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
+          <span className="help">когда курс ЦБ недоступен</span>
+        </div>
+        <div className="field">
+          <label>Валюта «Все счета»</label>
+          <div className="seg">{(['RUB', 'USD', 'USDT'] as Currency[]).map((c) => <button key={c} className={ccy === c ? 'on' : ''} onClick={() => setCcy(c)}>{c}</button>)}</div>
+        </div>
+        <div className="field">
+          <label>Окно скользящих метрик</label>
+          <input inputMode="numeric" value={win} onChange={(e) => setWin(e.target.value)} />
+          <span className="help">сделок для win rate / R во времени</span>
+        </div>
+        <div className="field" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn btn-primary" onClick={save}><Save size={15} /> Сохранить</button>
+        </div>
+      </div>
+      <div className="sep" />
+      <div className="row"><button className="btn btn-sm" onClick={refresh}>Перезапросить курс ЦБ</button>
+        <span className="small muted">для сделок, где из-за недоступности ЦБ был взят курс по умолчанию</span></div>
+    </div>
+  )
+}
+
+function DictEditor({ path, title, withColor, withDescription }: { path: string; title: string; withColor?: boolean; withDescription?: boolean }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const q = useQuery({ queryKey: [path], queryFn: () => api.get<DictItem[]>(`/api/${path}`) })
+  const [name, setName] = useState('')
+  const [editing, setEditing] = useState<DictItem | null>(null)
+  const call = async (fn: () => Promise<unknown>) => {
+    try { await fn(); qc.invalidateQueries({ queryKey: [path] }) } catch (e) { toast('error', (e as Error).message) }
+  }
+  return (
+    <div className="card">
+      <div className="card-head"><h3>{title}</h3><span className="hint">{q.data?.length ?? 0}</span></div>
+      <div className="row" style={{ marginBottom: 10 }}>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Новое значение"
+          onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) call(() => api.post(`/api/${path}`, { name })).then(() => setName('')) }} />
+        <button className="btn" disabled={!name.trim()} onClick={() => call(() => api.post(`/api/${path}`, { name })).then(() => setName(''))}><Plus size={15} /></button>
+      </div>
+      <div style={{ maxHeight: 360, overflow: 'auto' }}>
+        {(q.data ?? []).map((x) => (
+          <div key={x.id} className="row" style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+            {editing?.id === x.id ? (
+              <>
+                {withColor && <input type="color" value={editing.color ?? '#3987e5'} onChange={(e) => setEditing({ ...editing, color: e.target.value })} style={{ width: 40, padding: 2 }} />}
+                <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+                {withDescription && <input value={editing.description ?? ''} placeholder="Описание / правила входа" onChange={(e) => setEditing({ ...editing, description: e.target.value })} />}
+                <button className="btn btn-sm btn-primary" onClick={() => call(() => api.put(`/api/${path}/${x.id}`, editing)).then(() => setEditing(null))}>OK</button>
+              </>
+            ) : (
+              <>
+                {withColor && x.color && <i className="dot" style={{ background: x.color }} />}
+                <div style={{ flex: 1 }}>
+                  <div>{withColor ? `#${x.name}` : x.name}</div>
+                  {x.description && <div className="small muted">{x.description}</div>}
+                </div>
+                <span className="small muted">{x.usage}</span>
+                <button className="icon-btn" onClick={() => setEditing(x)} title="Изменить"><Pencil size={13} /></button>
+                <button className="icon-btn" title="Удалить" onClick={() => confirm(`Удалить «${x.name}»?${x.usage ? ' Он используется — связь будет снята.' : ''}`) && call(() => api.del(`/api/${path}/${x.id}`))}><Trash2 size={13} /></button>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Instruments() {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['instruments'], queryFn: () => api.get<Instrument[]>('/api/instruments') })
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Инструменты</h3><span className="hint">добавляются из поиска TradingView при вводе сделки</span></div>
+      <div style={{ maxHeight: 360, overflow: 'auto' }}>
+        {(q.data ?? []).map((i) => (
+          <div key={i.id} className="row" style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+            <div style={{ flex: 1, minWidth: 0 }}><InstrumentLabel i={i} /></div>
+            {i.currency && <span className="badge">{i.currency}</span>}
+            <span className="small muted">{i.trades}</span>
+            <button className="icon-btn" title="Удалить" disabled={Boolean(i.trades)} style={{ opacity: i.trades ? 0.3 : 1 }}
+              onClick={async () => { try { await api.del(`/api/instruments/${i.id}`); qc.invalidateQueries({ queryKey: ['instruments'] }) } catch (e) { toast('error', (e as Error).message) } }}>
+              <Trash2 size={13} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Templates() {
+  const s = useSettings()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['templates'], queryFn: () => api.get<Record<NoteType, string>>('/api/templates') })
+  const [type, setType] = useState<NoteType>('plan_day')
+  const [html, setHtml] = useState('')
+  useEffect(() => { if (q.data) setHtml(q.data[type] ?? '') }, [q.data, type])
+  const save = async () => {
+    await api.put(`/api/templates/${type}`, { content_html: html })
+    qc.invalidateQueries({ queryKey: ['templates'] })
+    toast('ok', 'Шаблон сохранён')
+  }
+  const reset = async () => {
+    if (!confirm('Вернуть шаблон по умолчанию?')) return
+    const r = await api.del<{ content_html: string }>(`/api/templates/${type}`)
+    setHtml(r.content_html)
+    qc.invalidateQueries({ queryKey: ['templates'] })
+  }
+  const types = s.data?.note_types ?? ({} as Record<NoteType, string>)
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Шаблоны заметок</h3><span className="hint">подставляются в новую заметку соответствующего типа</span></div>
+      <div className="row wrap" style={{ marginBottom: 10 }}>
+        <div className="seg">{(Object.entries(types) as [NoteType, string][]).map(([k, v]) => <button key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{v}</button>)}</div>
+        <div style={{ marginLeft: 'auto' }} className="row">
+          <button className="btn btn-sm" onClick={reset}><RotateCcw size={13} /> По умолчанию</button>
+          <button className="btn btn-sm btn-primary" onClick={save}><Save size={13} /> Сохранить шаблон</button>
+        </div>
+      </div>
+      {q.data && <RichEditor key={type} value={html} onChange={setHtml} noteId={null} placeholder="Разделы шаблона…" />}
+    </div>
+  )
+}
+
+export default function SettingsPage() {
+  return (
+    <>
+      <div className="page-head"><h1>Настройки</h1></div>
+      <div className="stack">
+        <General />
+        <div className="grid grid-3">
+          <DictEditor path="setups" title="Сетапы" withDescription />
+          <DictEditor path="tags" title="Теги" withColor />
+          <Instruments />
+        </div>
+        <Templates />
+        <div className="card small">
+          <div className="card-head"><h3>Горячие клавиши</h3></div>
+          <div className="kv" style={{ maxWidth: 520 }}>
+            <span>Новая сделка</span><span><kbd>N</kbd></span>
+            <span>Сохранить сделку / заметку</span><span><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd></span>
+            <span>Сохранить и добавить ещё</span><span><kbd>⌘/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd></span>
+            <span>Вставить скриншот</span><span><kbd>Ctrl</kbd> + <kbd>V</kbd></span>
+            <span>Поиск</span><span><kbd>/</kbd></span>
+            <span>Переход: дашборд / сделки / статистика / графики / лимиты / заметки</span><span><kbd>g</kbd> затем <kbd>d</kbd> <kbd>t</kbd> <kbd>s</kbd> <kbd>c</kbd> <kbd>l</kbd> <kbd>n</kbd></span>
+            <span>Журнал: выбор строки / открыть / скриншоты</span><span><kbd>↑↓</kbd> <kbd>Enter</kbd> <kbd>Пробел</kbd></span>
+            <span>Лайтбокс: картинки / сделки / закрыть</span><span><kbd>←→</kbd> <kbd>↑↓</kbd> <kbd>Esc</kbd></span>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
