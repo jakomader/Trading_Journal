@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..models import CsvMapping
 from ..schemas import CsvCommitIn, CsvMappingIn, ImportCommitIn
-from ..services import backup as backup_svc, export as export_svc, import_csv, import_excel
+from ..services import backup as backup_svc, export as export_svc, import_csv, import_excel, report as report_svc
 from ..services import trades as trades_svc
 from ..services.parsing import ParseError
 from .deps import Scope, SessionDep, ledger_for, scope
@@ -102,7 +102,7 @@ def delete_mapping(mapping_id: int, session: Session = SessionDep):
 
 def _filename(ledger: trades_svc.Ledger, ext: str) -> str:
     who = ledger.account.name if ledger.account and not ledger.is_combined else "Все счета"
-    return f"Торговый журнал — {who} — {date.today():%Y-%m-%d}.{ext}"
+    return f"Отчёт о торговле — {who} — {date.today():%Y-%m-%d}.{ext}"
 
 
 def _disposition(name: str) -> dict:
@@ -126,9 +126,10 @@ def export_xlsx(images: bool = True, sc: Scope = Depends(scope),
                 f: trades_svc.Filters = Depends(trades_svc.filters_from_query), session: Session = SessionDep):
     """Полная книга: листы исходного Excel-журнала + всё из приложения. images=false — без картинок (лёгкий файл)."""
     ctx = _export_ctx(session, sc, f)
-    data = export_svc.build_xlsx(ctx, with_images=images)
+    data, period = report_svc.build(ctx, f.date_from, f.date_to, with_images=images)
+    name = _filename(ctx.ledger, "xlsx").replace(f"{date.today():%Y-%m-%d}", f"с {period[0]:%d.%m.%Y} по {period[1]:%d.%m.%Y}")
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers=_disposition(_filename(ctx.ledger, "xlsx")))
+                    headers=_disposition(name))
 
 
 @router.get("/export/csv")

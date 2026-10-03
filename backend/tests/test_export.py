@@ -46,7 +46,22 @@ def test_export_has_all_sheets_and_original_journal_columns(client):
         orig = [c.value for c in src[name][1] if c.value is not None]
         got = [c.value for c in wb[name][1]][: len(orig)]
         assert got == orig, name
-    assert len(wb["Дашборд"]._charts) == 2 and len(wb["Цели"]._charts) == 1
+    # 1 в 1 с исходной книгой: подписи, объединения ячеек, графики, ширины столбцов
+    for name in ["Дашборд", "Лимиты", "Цели"]:
+        o, n = src[name], wb[name]
+        rows = 48 if name == "Дашборд" else 29 if name == "Цели" else 24
+        labels_o = [o.cell(row=r, column=1).value for r in range(1, rows + 1) if r not in (2, 9, 18)]
+        labels_n = [n.cell(row=r, column=1).value for r in range(1, rows + 1) if r not in (2, 9, 18)]
+        assert labels_n == labels_o, name
+        assert {str(x) for x in o.merged_cells.ranges} <= {str(x) for x in n.merged_cells.ranges}, name
+        assert len(n._charts) == len(o._charts), name
+        assert n.column_dimensions["A"].width == o.column_dimensions["A"].width
+        assert n["A1"].font.color.rgb == o["A1"].font.color.rgb and n["A4"].fill.fgColor.rgb == o["A4"].fill.fgColor.rgb
+    assert "Инструкция" not in wb.sheetnames
+    a2 = wb["Дашборд"]["A2"].value
+    assert a2.startswith("Отчёт о торговле с 05.11.2025 по 20.08.2026")
+    line = wb["Дашборд"]._charts[0].series[0].val.numRef.f
+    assert line == "'Журнал сделок'!$X$2:$X$114"
 
 
 def test_exported_values_match_original_workbook(client):

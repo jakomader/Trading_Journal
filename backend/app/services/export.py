@@ -1,9 +1,7 @@
-"""Полная выгрузка журнала в .xlsx и .csv.
+"""Данные и листы выгрузки.
 
-Книга повторяет структуру исходного Excel-журнала (Дашборд, Лимиты, Цели, Журнал сделок, Скрины,
-День/Неделя/Месяц/Квартал/Год — те же заголовки) и дополняет её всем, что есть в приложении:
-новые поля сделок, картинки скриншотов, разбивки, данные графиков, счета, движения средств,
-заметки, справочники, курсы ЦБ. Выгрузку можно импортировать обратно без потерь.
+Листы исходной книги заполняет services/report.py по шаблону; здесь — значения строк журнала и периодов,
+дополнительные листы (разбивки, графики, счета, движения средств, заметки, справочники, курсы ЦБ) и CSV.
 """
 from __future__ import annotations
 
@@ -19,7 +17,6 @@ from openpyxl.drawing.image import Image as XLImage
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image as PILImage
 from sqlalchemy import select
@@ -27,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from .. import calc, config
 from ..models import FxRate, Instrument, Note, NoteTemplate, Setup, Tag, TradeAttr
-from . import fx, settings as settings_svc, trades as trades_svc
+from . import settings as settings_svc, trades as trades_svc
 
 # --- Оформление (как в исходной книге) -----------------------------------------------------
 
@@ -300,37 +297,6 @@ JOURNAL_WIDTHS = [6, 11, 13, 12, 11, 24, 9, 12, 10, 15, 9, 13, 12, 11, 11, 11, 1
                   9, 16, 10, 16, 10, 22, 10, 8, 9, 11, 10, 12, 12, 12, 18, 18, 12, 10, 18, 26, 50, 40, 7]
 
 
-def sheet_journal(wb: Workbook, ctx: Ctx) -> int:
-    ws = wb.create_sheet("Журнал сделок")
-    items = journal_items(ctx)
-    titles = [ctx.h(x) for x in JOURNAL_BASE + JOURNAL_EXTRA]
-    data = [journal_values(ctx, t, r, i + 2) for i, (t, r) in enumerate(items)]
-    last = write_table(ws, titles, data, journal_formats(ctx), widths=JOURNAL_WIDTHS)
-    for i in range(2, last + 1):
-        ws.row_dimensions[i].height = 30
-        for col in ("AA", "BK"):
-            ws[f"{col}{i}"].alignment = TOP
-        link = ws[f"AC{i}"]
-        if isinstance(link.value, str) and link.value.startswith("http"):
-            link.hyperlink, link.font = link.value, LINK_FONT
-        if ws[f"AD{i}"].value:
-            ws[f"AD{i}"].hyperlink = f"#'Скрины'!G{i}"
-            ws[f"AD{i}"].font = LINK_FONT
-    if last >= 2:
-        pnl_colors(ws, f"U2:U{last}")
-        pnl_colors(ws, f"V2:V{last}")
-        ws.conditional_formatting.add(f"Y2:Y{last}", CellIsRule(operator="equal", formula=['"Прибыль"'], fill=POS_FILL))
-        ws.conditional_formatting.add(f"Y2:Y{last}", CellIsRule(operator="equal", formula=['"Убыток"'], fill=NEG_FILL))
-        status_colors(ws, f"AO2:AP{last}")
-    # Подсказки ввода, как в исходной книге
-    for rng, values in (("E2:E2000", "Лонг,Шорт"), ("G2:G2000", "RUB,USD,USDT"), ("Z2:Z2000", "Да,Нет"),
-                        ("AX2:AX2000", "A+,A,B+,B"), ("AZ2:AZ2000", "Закрыта,Открыта,Пропущена")):
-        dv = DataValidation(type="list", formula1=f'"{values}"', allow_blank=True)
-        dv.add(rng)
-        ws.add_data_validation(dv)
-    return len(ctx.rows)
-
-
 # --- Скрины: картинки входа/выхода в ячейках ------------------------------------------------------
 
 
@@ -349,56 +315,6 @@ def _image(path) -> XLImage | None:
     k = min(IMG_BOX[0] / w, IMG_BOX[1] / h, 1.0)
     xl.width, xl.height = int(w * k), int(h * k)
     return xl
-
-
-def sheet_screens(wb: Workbook, ctx: Ctx, with_images: bool) -> None:
-    ws = wb.create_sheet("Скрины")
-    titles = ["№", "Дата", "Инструмент", "Направ-\nление", "Итог", ctx.h("Чистый\nP&L, ₽"),
-              "Скрин ВХОДА\n(вставьте картинку сюда)", "Скрин ВЫХОДА\n(вставьте картинку сюда)", "Заметки по графику",
-              None, "Старший ТФ /\nдругие скрины"]
-    header_row(ws, [x or "" for x in titles], 1, 31.5)
-    widths = {"A": 6, "B": 11, "C": 12, "D": 9, "E": 10, "F": 13, "G": 70, "H": 70, "I": 34, "J": 12}
-    for k, v in widths.items():
-        ws.column_dimensions[k].width = v
-    ws.freeze_panes = "G2"
-    max_extra = 0
-    for i, (t, r) in enumerate(journal_items(ctx), start=2):
-        m = ctx.ledger.trades[t.id]
-        ws.cell(row=i, column=1, value=r.seq if r else None)
-        ws.cell(row=i, column=2, value=t.entry_at.date()).number_format = DATE
-        ws.cell(row=i, column=3, value=t.instrument)
-        ws.cell(row=i, column=4, value=DIRECTION_RU.get(t.direction))
-        ws.cell(row=i, column=5, value=calc.OUTCOME_RU[r.outcome] if r else TRADE_STATUS_RU[t.status])
-        c = ws.cell(row=i, column=6, value=r.net_base if r else None)
-        c.number_format = ctx.money
-        back = ws.cell(row=i, column=10, value="← в журнал")
-        back.hyperlink, back.font = f"#'Журнал сделок'!A{i}", LINK_FONT
-        files = [x for x in m.media if x.file_path]
-        entry = next((x for x in files if x.kind == "entry"), None)
-        exit_ = next((x for x in files if x.kind == "exit" and x is not entry), None)
-        rest = [x for x in files if x is not entry and x is not exit_]
-        notes = [f"{KIND_RU.get(x.kind, x.kind)}: {x.caption}" for x in m.media if x.caption]
-        notes += [f"Ссылка: {x.source_url}" for x in m.media if x.link_only and x.source_url]
-        ws.cell(row=i, column=9, value="\n".join(notes) or None).alignment = TOP
-        placed = False
-        for col, med in [("G", entry), ("H", exit_)] + [(get_column_letter(11 + k), x) for k, x in enumerate(rest)]:
-            if med is None:
-                continue
-            img = _image(config.MEDIA_DIR / med.file_path) if with_images else None
-            if img is not None:
-                ws.add_image(img, f"{col}{i}")
-                placed = True
-            else:
-                cell = ws[f"{col}{i}"]
-                cell.value, cell.hyperlink, cell.font = media_url(med.file_path), media_url(med.file_path), LINK_FONT
-        max_extra = max(max_extra, len(rest))
-        ws.row_dimensions[i].height = 180 if placed else 18
-    for k in range(max_extra):
-        col = get_column_letter(11 + k)
-        ws.column_dimensions[col].width = 70
-        if k:
-            c = ws.cell(row=1, column=11 + k, value="")
-            c.fill = HEAD_FILL
 
 
 # --- Дашборд -----------------------------------------------------------------------------------
@@ -424,239 +340,10 @@ def limit_ledgers(ctx: Ctx) -> list[trades_svc.Ledger]:
     return list(ctx.ledger.account_ledgers.values()) or [ctx.ledger]
 
 
-def sheet_dashboard(wb: Workbook, ctx: Ctx, m: dict, n_journal: int) -> None:
-    ws = wb.active
-    ws.title = "Дашборд"
-    ws.column_dimensions["A"].width = 44
-    ws.column_dimensions["B"].width = 22
-    mo = ctx.money
-    ws["A1"] = "ТОРГОВЫЙ ЖУРНАЛ — ДАШБОРД"
-    ws["A1"].font = TITLE_FONT
-    ws["A2"] = (f"{account_label(ctx)} · валюта {ctx.ccy} · выгрузка {datetime.now():%d.%m.%Y %H:%M}"
-                + (f" · фильтр: {ctx.filters_text}" if ctx.filters_text else ""))
-    row = section(ws, 4, "ПАРАМЕТРЫ")
-    if not ctx.ledger.is_combined and ctx.ledger.account:
-        row = kv(ws, row, "Счёт", ctx.ledger.account.name)
-    row = kv(ws, row, "Валюта счёта", ctx.ccy)
-    row = kv(ws, row, f"Начальный депозит, {ctx.sign}", ctx.ledger.settings.initial_deposit, mo, True)
-    default_rate = float(settings_svc.get_all(ctx.session)["default_usd_rate"])
-    row = kv(ws, row, "Курс USD/RUB по умолчанию", default_rate, "0.00", True)
-    cur = fx.current_usd_rate(ctx.session, default_rate)
-    row = kv(ws, row, "Текущий курс USD/RUB (ЦБ)", cur.rate, "0.0000")
-    row = section(ws, row + 1, "СТАТУС ТОРГОВЛИ (по листу «Лимиты»)")
-    for lg in limit_ledgers(ctx):
-        st = calc.limit_status(lg.rows, lg.settings, date.today())
-        prefix = f"{lg.account.name}: " if ctx.multi and lg.account else ""
-        c = ws.cell(row=row, column=1, value=prefix + st["message"])
-        c.font = Font(bold=True, color="C52F2F" if st["status"] == "stop" else "9A6500" if st["status"] == "near" else "0B7D0B")
-        row += 1
-
-    row = section(ws, row + 1, "ОБЩИЕ ПОКАЗАТЕЛИ")
-    for label, val, fmt in [
-        (f"Текущий баланс, {ctx.sign}", m["current_balance"], mo),
-        (f"Общая прибыль / убыток, {ctx.sign}", m["total_pnl"], mo),
-        ("Общая доходность, %", m["total_return"], PCT),
-        ("Всего сделок", m["trades"], "0"),
-        ("Прибыльных сделок", m["wins"], "0"),
-        ("Убыточных сделок", m["losses"], "0"),
-        ("Сделок в безубыток", m["breakeven"], "0"),
-        ("Win rate, %", m["win_rate"], PCT),
-        ("Профит-фактор", m["profit_factor"], "0.00"),
-    ]:
-        row = kv(ws, row, label, val, fmt)
-    row = section(ws, row + 1, "СДЕЛКИ: R И МАТОЖИДАНИЕ")
-    for label, val, fmt in [
-        ("Средний R (все сделки)", m["avg_r"], R_FMT),
-        ("Средний R прибыльных", m["avg_r_win"], R_FMT),
-        ("Средний R убыточных", m["avg_r_loss"], R_FMT),
-        ("Сумма R", m["total_r"], R_FMT),
-        (f"Матожидание на сделку, {ctx.sign}", m["expectancy"], mo),
-        (f"Средняя прибыль (выигрышные), {ctx.sign}", m["avg_win"], mo),
-        (f"Средний убыток (проигрышные), {ctx.sign}", m["avg_loss"], mo),
-        ("Средняя прибыль, % депозита", m["avg_win_pct"], PCT),
-        ("Средний убыток, % депозита", m["avg_loss_pct"], PCT),
-        (f"Лучшая сделка, {ctx.sign}", m["best_trade"], mo),
-        (f"Худшая сделка, {ctx.sign}", m["worst_trade"], mo),
-        (f"Средний P&L в месяц, {ctx.sign}", m["avg_monthly_pnl"], mo),
-        ("Месяцев с торговлей", m["months_traded"], "0"),
-        ("Среднее время в позиции, мин", round(m["avg_duration_min"]) if m["avg_duration_min"] else None, "0"),
-    ]:
-        row = kv(ws, row, label, val, fmt)
-    row = section(ws, row + 1, "РИСК И ДИСЦИПЛИНА")
-    for label, val, fmt in [
-        ("Макс. просадка от пика, %", m["max_drawdown"], PCT),
-        ("Макс. серия побед подряд", m["max_win_streak"], "0"),
-        ("Макс. серия поражений подряд", m["max_loss_streak"], "0"),
-        ("Соблюдение торгового плана, %", m["plan_followed_pct"], PCT),
-        ("Средний риск на сделку, %", m["avg_risk"], PCT),
-        ("Дней с превышением дневного лимита", m["days_limit_exceeded"], "0"),
-        ("Недель с превышением недельного лимита", m["weeks_limit_exceeded"], "0"),
-        ("Кварталов с превышением лимита", m["quarters_limit_exceeded"], "0"),
-        ("Сделок при уже превышенном лимите", m["violations"], "0"),
-        ("Открытых позиций", m["open_trades"], "0"),
-        (f"Риск по открытым позициям, {ctx.sign}", m["open_risk"], mo),
-        ("Пропущенных сетапов", m["missed_trades"], "0"),
-        ("Упущенный результат пропущенных, R", m["missed_r"], R_FMT),
-    ]:
-        row = kv(ws, row, label, val, fmt)
-    row = section(ws, row + 1, "ДВИЖЕНИЯ СРЕДСТВ")
-    row = kv(ws, row, f"Пополнения, {ctx.sign}", m["deposits"], mo)
-    row = kv(ws, row, f"Выводы и выплаты, {ctx.sign}", m["withdrawals"], mo)
-    row = section(ws, row + 1, "РАЗБИВКА ПО ВАЛЮТАМ")
-    for c in m["currencies"]:
-        row = kv(ws, row, f"Сделок в {c['currency']}", c["trades"], "0")
-        row = kv(ws, row, f"Чистый P&L {c['currency']}-сделок, {CCY_SIGN.get(c['currency'], c['currency'])}",
-                 c["pnl_trade_ccy"], money_fmt(c["currency"]))
-        if c["currency"] != ctx.ccy:
-            row = kv(ws, row, f"Чистый P&L {c['currency']}-сделок в пересчёте, {ctx.sign}", c["pnl_base"], mo)
-            row = kv(ws, row, f"Средний курс пересчёта {c['currency']}-сделок", c["avg_rate"], "0.0000")
-    for r in range(4, row):
-        label = str(ws.cell(row=r, column=1).value or "")
-        if "P&L" in label or "прибыль / убыток" in label or "доходность" in label.lower():
-            pnl_colors(ws, f"B{r}")
-
-    # Графики, как в исходном дашборде
-    if n_journal:
-        jr = wb["Журнал сделок"]
-        ch = LineChart()
-        ch.title = f"Кривая доходности (баланс после каждой сделки), {ctx.sign}"
-        ch.height, ch.width = 7.5, 18
-        ch.add_data(Reference(jr, min_col=24, min_row=1, max_row=n_journal + 1), titles_from_data=True)
-        ch.set_categories(Reference(jr, min_col=1, min_row=2, max_row=n_journal + 1))
-        ch.legend = None
-        ws.add_chart(ch, "D4")
-    if "Месяц" in wb.sheetnames and wb["Месяц"].max_row > 1:
-        ms = wb["Месяц"]
-        bc = BarChart()
-        bc.title = f"P&L по месяцам, {ctx.sign}"
-        bc.height, bc.width = 7.5, 18
-        bc.add_data(Reference(ms, min_col=10, min_row=1, max_row=ms.max_row), titles_from_data=True)
-        bc.set_categories(Reference(ms, min_col=1, min_row=2, max_row=ms.max_row))
-        bc.legend = None
-        ws.add_chart(bc, "D21")
-
-
 # --- Лимиты -----------------------------------------------------------------------------------------
 
 
-def sheet_limits(wb: Workbook, ctx: Ctx) -> None:
-    ws = wb.create_sheet("Лимиты")
-    ws["A1"] = "РИСК-ЛИМИТЫ — КОНТРОЛЬ УБЫТКОВ"
-    ws["A1"].font = TITLE_FONT
-    for col, w in zip("ABCDEFGHIJ", (34, 12, 12, 17, 15, 11, 9, 15, 15, 22)):
-        ws.column_dimensions[col].width = w
-    row = 3
-    lgs = limit_ledgers(ctx)
-    for lg in lgs:
-        s = lg.settings
-        mo = money_fmt(lg.currency)
-        if ctx.multi:
-            row = section(ws, row, f"СЧЁТ «{lg.account.name}» ({lg.currency})")
-        row = section(ws, row, "ПАРАМЕТРЫ ЛИМИТОВ")
-        row = kv(ws, row, "Макс. убыток за день, %", s.limit_day, PCT1, True)
-        row = kv(ws, row, "Макс. убыток за неделю, %", s.limit_week, PCT1, True)
-        row = kv(ws, row, "Макс. убыток за квартал, %", s.limit_quarter, PCT1, True)
-        row = kv(ws, row, "«Близко к лимиту» — израсходовано, %", s.near_ratio, PCT1, True)
-        row = kv(ws, row, "Дата контроля", date.today(), DATE)
-        st = calc.limit_status(lg.rows, s, date.today())
-        row += 1
-        titles = ["Период", "Начало", "Конец", "Баланс на начало\nпериода", "P&L за\nпериод", "Результат,\n%", "Лимит,\n%",
-                  "Лимит убытка", "Осталось до\nлимита", "Статус"]
-        data = [[p["name"].capitalize(), p["start"], p["end"], p["start_balance"], p["pnl"], p["result"], p["limit"],
-                 p["limit_rub"], p["remaining"], LIMIT_RU[p["status"]]] for p in st["periods"]]
-        last = write_table(ws, titles, data, [None, DATE, DATE, mo, mo, PCT, PCT1, mo, mo, None], start_row=row, filter_=False)
-        status_colors(ws, f"J{row + 1}:J{last}")
-        row = last + 1
-        c = ws.cell(row=row, column=1, value="РЕШЕНИЕ НА ДАТУ КОНТРОЛЯ: " + st["message"]
-                    + (f" (запрет до {st['blocked_until']:%d.%m.%Y})" if st["blocked_until"] else ""))
-        c.font = Font(bold=True, color="C52F2F" if st["status"] == "stop" else "0B7D0B")
-        row += 2
-        hist = calc.limit_history(lg.rows, s)
-        row = section(ws, row, "ИСТОРИЯ НАРУШЕНИЙ")
-        row = kv(ws, row, "Дней с превышением дневного лимита", len(hist["days"]), "0")
-        row = kv(ws, row, "Недель с превышением недельного лимита", len(hist["weeks"]), "0")
-        row = kv(ws, row, "Кварталов с превышением лимита", len(hist["quarters"]), "0")
-        row = kv(ws, row, "Сделок, открытых при уже превышенном лимите", len(hist["violating_trades"]), "0")
-        periods = hist["quarters"] + hist["weeks"] + hist["days"]
-        if periods:
-            row += 1
-            data = [[{"day": "День", "week": "Неделя", "quarter": "Квартал"}[p["kind"]], p["label"], p["start"], p["end"],
-                     p["trades"], p["pnl"], p["return"], p["limit"], p["violations"]] for p in periods]
-            row = write_table(ws, ["Тип", "Период", "Начало", "Конец", "Сделок", "P&L", "Результат, %", "Лимит, %",
-                                   "Сделок-\nнарушений"], data, [None, None, DATE, DATE, "0", mo, PCT, PCT1, "0"],
-                              start_row=row, filter_=False) + 1
-        if hist["violating_trades"]:
-            row += 1
-            data = []
-            for tid in hist["violating_trades"]:
-                r = lg.by_id[tid]
-                data.append([r.seq, r.trade.entry_at, r.trade.instrument,
-                             ", ".join(calc.PERIOD_RU[k] for k in r.violation_periods), r.net_base, r.r, tid])
-            row = write_table(ws, ["№", "Дата входа", "Инструмент", "Лимит был превышен", "P&L", "R", "ID"], data,
-                              ["0", DATETIME, None, None, mo, R_FMT, "0"], start_row=row, filter_=False) + 1
-        row += 2
-
-
 # --- Цели --------------------------------------------------------------------------------------------
-
-
-def sheet_goals(wb: Workbook, ctx: Ctx) -> None:
-    ws = wb.create_sheet("Цели")
-    ws.column_dimensions["A"].width = 44
-    ws.column_dimensions["B"].width = 20
-    s = ctx.ledger.settings
-    g = calc.goals(ctx.ledger.rows, s, date.today())
-    mo = ctx.money
-    ws["A1"] = "ЦЕЛИ И ПРОГРЕСС"
-    ws["A1"].font = TITLE_FONT
-    row = section(ws, 3, "ПАРАМЕТРЫ ЦЕЛЕЙ")
-    row = kv(ws, row, "Целевая доходность в неделю, %", s.goal_week, PCT, True)
-    row = kv(ws, row, "→ подразумевает годовую доходность", g["implied_year_from_week"], PCT)
-    row = kv(ws, row, "Целевая доходность в год, %", s.goal_year, PCT, True)
-    row = kv(ws, row, "→ подразумевает недельную доходность", g["implied_week_from_year"], PCT)
-    y = g["year"]
-    row = section(ws, row + 1, "ГОДОВАЯ ЦЕЛЬ — ТЕКУЩИЙ ГОД")
-    for label, val, fmt in [
-        ("Год", y["year"], "0"), (f"Баланс на начало года, {ctx.sign}", y["start_balance"], mo),
-        (f"Целевой баланс на конец года, {ctx.sign}", y["target_balance"], mo),
-        (f"Факт. баланс сейчас, {ctx.sign}", y["actual_balance"], mo), (f"Осталось до цели, {ctx.sign}", y["remaining"], mo),
-        ("Доходность с начала года, %", y["return"], PCT),
-        ("Выполнение годовой цели (баланс / целевой баланс), %", y["progress_balance"], PCT),
-        ("Прогресс по доходности, %", y["progress_return"], PCT), ("Статус", GOAL_RU[y["status"]], None),
-        ("Сделок в этом году", y["trades"], "0"),
-    ]:
-        row = kv(ws, row, label, val, fmt)
-    w = g["week"]
-    row = section(ws, row + 1, "НЕДЕЛЬНАЯ ЦЕЛЬ — ТЕКУЩАЯ НЕДЕЛЯ")
-    for label, val, fmt in [
-        ("Неделя", w["label"], None), ("Факт. доходность за неделю, %", w["return"], PCT),
-        ("Целевая доходность за неделю, %", w["goal_return"], PCT), ("Выполнение недельной цели, %", w["progress_return"], PCT),
-        (f"P&L недели, {ctx.sign}", w["pnl"], mo), ("Статус", GOAL_RU[w["status"]], None), ("Сделок за неделю", w["trades"], "0"),
-    ]:
-        row = kv(ws, row, label, val, fmt)
-    if g["last_journal_week"]:
-        lw = g["last_journal_week"]
-        row = section(ws, row + 1, "ПОСЛЕДНЯЯ НЕДЕЛЯ ЖУРНАЛА")
-        row = kv(ws, row, "Неделя", lw["label"])
-        row = kv(ws, row, "Факт. доходность за неделю, %", lw["return"], PCT)
-        row = kv(ws, row, "Выполнение цели, %", lw["goal_progress"], PCT)
-        row = kv(ws, row, "Статус", GOAL_RU[lw["goal_status"]])
-    row = section(ws, row + 1, "СВОДКА ПО ВСЕМ НЕДЕЛЯМ")
-    row = kv(ws, row, "Недель с выполнением цели (баланс ≥ траектории), %", g["weeks_above_goal_pct"], PCT)
-    row = kv(ws, row, "Недель с доходностью ≥ недельной цели, %", g["weeks_above_weekly_target_pct"], PCT)
-    row = kv(ws, row, "Средняя факт. доходность в неделю, %", g["avg_week_return"], PCT)
-    if g["weeks"]:
-        start = row + 2
-        data = [[x["label"], x["start"], x["return"], x["goal_return"], x["end_balance"], x["goal_balance"],
-                 GOAL_RU[x["goal_status"]]] for x in g["weeks"]]
-        last = write_table(ws, ["Неделя", "Начало", "Доходность", "Цель, %", "Баланс на конец", "Целевой баланс", "Статус"],
-                           data, [None, DATE, PCT, PCT, mo, mo, None], start_row=start, filter_=False)
-        ch = LineChart()
-        ch.title = "Факт vs Цель — баланс по неделям"
-        ch.height, ch.width = 8, 20
-        ch.add_data(Reference(ws, min_col=5, max_col=6, min_row=start, max_row=last), titles_from_data=True)
-        ch.set_categories(Reference(ws, min_col=1, min_row=start + 1, max_row=last))
-        ws.add_chart(ch, "D3")
 
 
 # --- Листы периодов ------------------------------------------------------------------------------------
@@ -722,26 +409,6 @@ def _period_formats(kind: str, mo: str) -> list[str | None]:
     else:
         f = [None, DATE, DATE] + common + ([PCT1, mo, None] if kind == "quarter" else [])
     return f + [R_FMT, "0", mo, "0"]
-
-
-def sheet_periods(wb: Workbook, ctx: Ctx) -> None:
-    for kind, title in PERIOD_SHEETS:
-        ws = wb.create_sheet(title)
-        table = calc.period_table(kind, ctx.rows, ctx.ledger.settings, ctx.ledger.rows)
-        titles = [ctx.h(x) for x in PERIOD_HEADERS[kind] + PERIOD_EXTRA]
-        data = [_period_values(kind, p, ctx.multi) for p in table]
-        last = write_table(ws, titles, data, _period_formats(kind, ctx.money))
-        if last >= 2:
-            pnl_col = {"day": "I", "week": "J"}.get(kind, "J")
-            pnl_colors(ws, f"{pnl_col}2:{pnl_col}{last}")
-            for j, t in enumerate(titles, start=1):
-                if t.startswith("Статус"):
-                    col = get_column_letter(j)
-                    status_colors(ws, f"{col}2:{col}{last}")
-                    ws.conditional_formatting.add(f"{col}2:{col}{last}", FormulaRule(
-                        formula=[f'ISNUMBER(SEARCH("Выше",{col}2))'], fill=POS_FILL))
-                    ws.conditional_formatting.add(f"{col}2:{col}{last}", FormulaRule(
-                        formula=[f'ISNUMBER(SEARCH("Ниже",{col}2))'], fill=NEG_FILL))
 
 
 # --- Разбивки и данные графиков ---------------------------------------------------------------------------
@@ -998,29 +665,6 @@ def sheet_fx(wb: Workbook, ctx: Ctx) -> None:
 
 
 # --- Сборка ---------------------------------------------------------------------------------------------
-
-
-def build_xlsx(ctx: Ctx, with_images: bool = True) -> bytes:
-    wb = Workbook()
-    m = summary_with_extras(ctx)
-    # Порядок листов как в исходной книге, затем дополнительные
-    wb.active.title = "Дашборд"
-    sheet_limits(wb, ctx)
-    sheet_goals(wb, ctx)
-    n_journal = sheet_journal(wb, ctx)
-    sheet_screens(wb, ctx, with_images)
-    sheet_periods(wb, ctx)
-    sheet_dashboard(wb, ctx, m, n_journal)
-    sheet_breakdowns(wb, ctx)
-    sheet_charts_data(wb, ctx)
-    sheet_accounts(wb, ctx)
-    sheet_cash_flows(wb, ctx)
-    sheet_notes(wb, ctx)
-    sheet_dictionaries(wb, ctx)
-    sheet_fx(wb, ctx)
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
 
 
 # --- CSV: тот же состав столбцов, что и «Журнал сделок» --------------------------------------------------
