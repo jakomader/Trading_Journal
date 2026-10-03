@@ -613,7 +613,7 @@ def set_goal(data: FinGoalIn, session: Session = SessionDep):
 def _milestones_out(session: Session) -> dict:
     ctx = Ctx(session)
     capital = fc.capital_parts(ctx.book, ctx.rate, None, market=True).total_rub  # как «Капитал» на главной
-    rows = session.scalars(select(FinMilestone).order_by(FinMilestone.target, FinMilestone.id)).all()
+    rows = session.scalars(select(FinMilestone).order_by(FinMilestone.position, FinMilestone.id)).all()
     series = fc.capital_series(ctx.book, ctx.rate, "week", ctx.today) if rows else []
     items = []
     for m in rows:
@@ -632,10 +632,15 @@ def milestones(session: Session = SessionDep):
 
 @router.put("/milestones")
 def set_milestones(data: FinMilestonesIn, session: Session = SessionDep):
+    """Этапы в заданном порядке; сумма каждого не меньше предыдущего (цель на 1 тыс не может идти после цели на 2 тыс)."""
+    for prev, x in zip(data.items, data.items[1:]):
+        if x.target < prev.target:
+            raise HTTPException(422, f"Этап «{x.name.strip()}» ({x.target:,.0f} ₽) не может идти после «{prev.name.strip()}» "
+                                     f"({prev.target:,.0f} ₽): суммы этапов идут по возрастанию".replace(",", " "))
     for m in session.scalars(select(FinMilestone)):
         session.delete(m)
-    for x in data.items:
-        session.add(FinMilestone(name=x.name.strip(), target=x.target))
+    for i, x in enumerate(data.items):
+        session.add(FinMilestone(name=x.name.strip(), target=x.target, position=i))
     session.commit()
     return _milestones_out(session)
 

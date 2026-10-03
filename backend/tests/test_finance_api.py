@@ -222,11 +222,17 @@ def test_capital_milestones(client):
     assert client.get("/api/fin/milestones").json()["total"] == 0
     wallet(client, initial=150_000, opened="2026-01-05")
     r = client.put("/api/fin/milestones", json={"items": [
-        {"name": "Миллион", "target": 1_000_000}, {"name": "Подушка", "target": 100_000}, {"name": "Старт", "target": 50_000}]})
+        {"name": "Миллион", "target": 1_000_000}, {"name": "Подушка", "target": 100_000}]})
+    assert r.status_code == 422 and "«Подушка»" in r.json()["detail"]  # меньшая цель не может идти после большей
+    r = client.put("/api/fin/milestones", json={"items": [
+        {"name": "Старт", "target": 50_000}, {"name": "Подушка", "target": 100_000}, {"name": "Миллион", "target": 1_000_000}]})
     assert r.status_code == 200, r.text
     m = r.json()
-    assert [x["name"] for x in m["items"]] == ["Старт", "Подушка", "Миллион"]  # по возрастанию суммы
+    assert [x["name"] for x in m["items"]] == ["Старт", "Подушка", "Миллион"]
     assert m["capital"] == 150_000 and m["done"] == 2 and m["total"] == 3
     assert m["items"][0]["reached_at"] == "2026-01-05" and m["items"][2]["reached_at"] is None
     assert client.put("/api/fin/milestones", json={"items": [{"name": "x", "target": 0}]}).status_code == 422
+    # равные суммы — в заданном порядке
+    r = client.put("/api/fin/milestones", json={"items": [{"name": "Б", "target": 10}, {"name": "А", "target": 10}]})
+    assert [x["name"] for x in r.json()["items"]] == ["Б", "А"]
     assert client.put("/api/fin/milestones", json={"items": []}).json()["total"] == 0

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Flag, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowDownUp, ChevronDown, ChevronUp, Flag, GripVertical, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { parseNum } from '../../finStore'
@@ -174,13 +174,53 @@ function PathSvg({ data, width }: { data: Milestones; width: number }) {
   )
 }
 
+type Row = { key: number; name: string; target: string }
+let rowKey = 0
+
+/** Нарушения порядка: минимальный набор «не на своём месте» этапов — всё, что вне самой длинной
+    неубывающей по сумме цепочки (так виноват переставленный этап, а не все его соседи).
+    Для каждого — с кем конфликтует: этап ниже с меньшей суммой или этап выше с большей. */
+function orderErrors(rows: Row[]): Map<number, { other: Row; below: boolean }> {
+  const v = rows.map((r) => parseNum(r.target))
+  const idx = rows.map((_, i) => i).filter((i) => v[i] > 0)
+  const len = idx.map(() => 1)
+  const prev = idx.map(() => -1)
+  for (let a = 0; a < idx.length; a++)
+    for (let b = 0; b < a; b++)
+      if (v[idx[b]] <= v[idx[a]] && len[b] + 1 > len[a]) {
+        len[a] = len[b] + 1
+        prev[a] = b
+      }
+  const keep = new Set<number>()
+  for (let k = len.length ? len.indexOf(Math.max(...len)) : -1; k >= 0; k = prev[k]) keep.add(idx[k])
+  const errs = new Map<number, { other: Row; below: boolean }>()
+  for (const i of idx) {
+    if (keep.has(i)) continue
+    const lower = idx.find((k) => k > i && v[k] < v[i])
+    const higher = [...idx].reverse().find((k) => k < i && v[k] > v[i])
+    if (lower !== undefined) errs.set(rows[i].key, { other: rows[lower], below: true })
+    else if (higher !== undefined) errs.set(rows[i].key, { other: rows[higher], below: false })
+  }
+  return errs
+}
+
 function Editor({ items, onClose }: { items: Milestone[]; onClose: () => void }) {
   const qc = useQueryClient()
   const toast = useToast()
-  const [rows, setRows] = useState(() => (items.length ? items.map((m) => ({ name: m.name, target: String(m.target) }))
-    : [{ name: 'Подушка безопасности', target: '' }]))
-  const set = (i: number, p: Partial<(typeof rows)[number]>) => setRows((r) => r.map((x, k) => (k === i ? { ...x, ...p } : x)))
-  const valid = rows.every((r) => r.name.trim() && parseNum(r.target) > 0)
+  const [rows, setRows] = useState<Row[]>(() => (items.length ? items : [{ name: 'Подушка безопасности', target: 0 }])
+    .map((m) => ({ key: ++rowKey, name: m.name, target: m.target ? String(m.target) : '' })))
+  const [drag, setDrag] = useState<number | null>(null)
+  const set = (key: number, p: Partial<Row>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)))
+  const move = (from: number, to: number) => setRows((r) => {
+    if (to < 0 || to >= r.length || from === to) return r
+    const next = [...r]
+    const [x] = next.splice(from, 1)
+    next.splice(to, 0, x)
+    return next
+  })
+  const errs = orderErrors(rows)
+  const filled = rows.every((r) => r.name.trim() && parseNum(r.target) > 0)
+  const sortByAmount = () => setRows((r) => [...r].sort((a, b) => (parseNum(a.target) || Infinity) - (parseNum(b.target) || Infinity)))
   const save = async () => {
     try {
       const data = await api.put<Milestones>('/api/fin/milestones', { items: rows.map((r) => ({ name: r.name.trim(), target: parseNum(r.target) })) })
@@ -192,21 +232,48 @@ function Editor({ items, onClose }: { items: Milestone[]; onClose: () => void })
   }
   return (
     <Modal title="Этапы цели по капиталу" onClose={onClose}>
-      <p className="small muted" style={{ marginTop: 0 }}>Флажки встают на путь по возрастанию суммы. Этап пройден, когда капитал (как на главной) не меньше его суммы.</p>
-      <div className="stack" style={{ gap: 8 }}>
-        {rows.map((r, i) => (
-          <div key={i} className="row">
-            <Flag size={15} className="muted" />
-            <input className="grow" placeholder="Название" value={r.name} onChange={(e) => set(i, { name: e.target.value })} autoFocus={i === rows.length - 1 && !r.name} />
-            <div className="input-suffix" style={{ width: 170 }}><input inputMode="decimal" placeholder="Сумма" value={r.target} onChange={(e) => set(i, { target: e.target.value })} /><span>₽</span></div>
-            <button className="icon-btn" title="Удалить" onClick={() => setRows(rows.filter((_, k) => k !== i))}><Trash2 size={14} /></button>
-          </div>
-        ))}
-        <div><button className="btn btn-sm" onClick={() => setRows([...rows, { name: '', target: '' }])}><Plus size={13} /> Этап</button></div>
+      <p className="small muted" style={{ marginTop: 0 }}>Этапы идут по пути сверху вниз: сумма каждого не меньше, чем у предыдущего.
+        Переставляйте, перетаскивая за <GripVertical size={12} style={{ verticalAlign: -2 }} />, или стрелками. Этап пройден, когда капитал (как на главной) не меньше его суммы.</p>
+      <div className="stack ms-list" style={{ gap: 8 }}>
+        {rows.map((r, i) => {
+          const bad = errs.get(r.key)
+          return (
+            <div key={r.key} className={`ms-row${drag === r.key ? ' dragging' : ''}${bad ? ' bad' : ''}`}
+              onDragOver={(e) => {
+                if (drag === null) return
+                e.preventDefault()
+                const from = rows.findIndex((x) => x.key === drag)
+                if (from !== i) move(from, i)
+              }}
+              onDrop={(e) => e.preventDefault()}>
+              <div className="row">
+                <span className="ms-grip" draggable title="Перетащите, чтобы переставить"
+                  onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.name); setDrag(r.key) }}
+                  onDragEnd={() => setDrag(null)}><GripVertical size={15} /></span>
+                <span className="ms-num">{i + 1}</span>
+                <input className="grow" placeholder="Название" value={r.name} onChange={(e) => set(r.key, { name: e.target.value })} autoFocus={i === rows.length - 1 && !r.name} />
+                <div className="input-suffix" style={{ width: 160 }}><input inputMode="decimal" placeholder="Сумма" value={r.target} onChange={(e) => set(r.key, { target: e.target.value })} /><span>₽</span></div>
+                <div className="ms-arrows">
+                  <button className="icon-btn" title="Выше" disabled={i === 0} onClick={() => move(i, i - 1)}><ChevronUp size={14} /></button>
+                  <button className="icon-btn" title="Ниже" disabled={i === rows.length - 1} onClick={() => move(i, i + 1)}><ChevronDown size={14} /></button>
+                </div>
+                <button className="icon-btn" title="Удалить" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Trash2 size={14} /></button>
+              </div>
+              {bad && <div className="ms-err">{money(parseNum(r.target), 'RUB', { int: true })} — {bad.below ? 'больше' : 'меньше'}, чем у «{bad.other.name || 'без названия'}» ({money(parseNum(bad.other.target), 'RUB', { int: true })}) {bad.below ? 'ниже' : 'выше'}: переставьте этап или исправьте сумму</div>}
+            </div>
+          )
+        })}
+        <div><button className="btn btn-sm" onClick={() => setRows([...rows, { key: ++rowKey, name: '', target: '' }])}><Plus size={13} /> Этап</button></div>
       </div>
+      {errs.size > 0 && (
+        <div className="err-box row" style={{ marginTop: 12 }}>
+          <span className="grow">Цель на меньшую сумму не может стоять после цели на бо́льшую.</span>
+          <button className="btn btn-sm" onClick={sortByAmount}><ArrowDownUp size={13} /> Расставить по сумме</button>
+        </div>
+      )}
       <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
         <button className="btn" onClick={onClose}>Отмена</button>
-        <button className="btn btn-primary" onClick={save} disabled={!valid}>Сохранить</button>
+        <button className="btn btn-primary" onClick={save} disabled={!filled || errs.size > 0}>Сохранить</button>
       </div>
     </Modal>
   )

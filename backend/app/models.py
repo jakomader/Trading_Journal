@@ -422,3 +422,4 @@ class FinMilestone(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
     target: Mapped[float] = mapped_column(Float)
+    position: Mapped[int] = mapped_column(Integer, default=0)  # порядок на пути; суммы по нему не убывают
