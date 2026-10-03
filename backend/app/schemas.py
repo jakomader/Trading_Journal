@@ -1,0 +1,160 @@
+"""Pydantic v2-схемы API."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+Grade = Literal["A+", "A", "B+", "B"]
+Direction = Literal["long", "short"]
+Currency = Literal["RUB", "USD"]
+MediaKind = Literal["entry", "exit", "htf", "other", "note"]
+NoteType = Literal["plan_day", "plan_week", "review_month", "review_quarter", "free"]
+
+GRADE_C_ERROR = "Оценка C запрещена: в низковероятностные сетапы не входим"
+
+
+def check_grade(v):
+    if isinstance(v, str):
+        v = v.strip().upper().replace("А", "A").replace("В", "B")  # кириллица → латиница
+        if v == "":
+            return None
+        if v.startswith("C") or v.startswith("С"):
+            raise ValueError(GRADE_C_ERROR)
+    return v
+
+
+class TradeIn(BaseModel):
+    entry_at: datetime
+    exit_at: datetime | None = None
+    instrument: str = Field(min_length=1, max_length=64)
+    direction: Direction
+    setup: str | None = None
+    grade: Grade | None = None
+    currency: Currency = "RUB"
+    fx_rate_manual: float | None = Field(default=None, gt=0)
+    risk_pct: float = Field(ge=0, le=1)
+    entry_price: float | None = None
+    exit_price: float | None = None
+    stop_loss: float | None = None
+    volume: float | None = None
+    pnl: float
+    commission: float = 0.0
+    plan_followed: bool | None = None
+    comment: str | None = None
+    tags: list[str] = []
+    note_ids: list[int] = []
+
+    _grade = field_validator("grade", mode="before")(check_grade)
+
+    @field_validator("instrument")
+    @classmethod
+    def _instr(cls, v: str) -> str:
+        return v.strip().upper()
+
+    @field_validator("setup")
+    @classmethod
+    def _setup(cls, v: str | None) -> str | None:
+        return v.strip() or None if v else None
+
+
+class MediaOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    trade_id: int | None
+    note_id: int | None
+    kind: str
+    caption: str | None
+    position: int
+    url: str | None = None
+    thumb_url: str | None = None
+    width: int | None
+    height: int | None
+    source_url: str | None
+    link_only: bool
+
+
+class MediaUpdate(BaseModel):
+    kind: MediaKind | None = None
+    caption: str | None = None
+    position: int | None = None
+
+
+class MediaLinkIn(BaseModel):
+    url: str
+    trade_id: int | None = None
+    note_id: int | None = None
+    kind: MediaKind = "other"
+    caption: str | None = None
+
+
+class ReorderIn(BaseModel):
+    ids: list[int]
+
+
+class NoteRef(BaseModel):
+    id: int
+    title: str
+    type: str
+
+
+class SettingsIn(BaseModel):
+    initial_deposit: float | None = Field(default=None, gt=0)
+    default_usd_rate: float | None = Field(default=None, gt=0)
+    limit_day: float | None = Field(default=None, gt=0, le=1)
+    limit_week: float | None = Field(default=None, gt=0, le=1)
+    limit_quarter: float | None = Field(default=None, gt=0, le=1)
+    near_ratio: float | None = Field(default=None, gt=0, le=1)
+    grade_risk: dict[Grade, float] | None = None
+    goal_week: float | None = None
+    goal_year: float | None = None
+    rolling_window: int | None = Field(default=None, ge=3, le=500)
+
+    @field_validator("grade_risk", mode="before")
+    @classmethod
+    def _gr(cls, v):
+        if isinstance(v, dict):
+            for k in v:
+                check_grade(k)
+        return v
+
+
+class DictItemIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    description: str | None = None
+    color: str | None = None
+
+
+class NoteIn(BaseModel):
+    type: NoteType
+    title: str = Field(min_length=1, max_length=255)
+    period_start: date | None = None
+    period_end: date | None = None
+    content_html: str = ""
+    tags: list[str] = []
+    trade_ids: list[int] = []
+
+
+class TemplateIn(BaseModel):
+    content_html: str
+
+
+class CsvMappingIn(BaseModel):
+    name: str
+    mapping: dict
+
+
+class ImportCommitIn(BaseModel):
+    token: str
+    blank_rate: Literal["default", "cbr"] = "default"
+    apply_settings: bool = False
+    skip_duplicates: bool = True
+    fetch_previews: bool = False
+
+
+class CsvCommitIn(BaseModel):
+    token: str
+    mapping: dict[str, str | None]
+    options: dict = {}
+    save_as: str | None = None
