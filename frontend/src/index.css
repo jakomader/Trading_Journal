@@ -642,6 +642,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .wallet-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; cursor: pointer; min-width: 0; }
 .wallet-card:hover { border-color: var(--border-strong); }
 .wallet-card .w-top { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.wallet-card .w-top > :not(.grow) { white-space: nowrap; flex: none; }
+.wallet-card .w-top > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wallet-card .w-top > label { gap: 6px; }
 .wallet-card .w-name { font-weight: 800; font-size: 15px; margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wallet-card .w-bal { font-size: 22px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .wallet-card .w-foot { color: var(--muted); font-size: 12px; margin-top: 4px; }

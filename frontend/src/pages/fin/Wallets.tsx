@@ -8,7 +8,7 @@ import OperationModal, { type OpPreset } from '../../components/fin/OperationMod
 import { Loading, Modal } from '../../components/ui'
 import { parseNum, useRefreshFin, useWallets, WALLET_KIND_RU } from '../../finStore'
 import type { Wallet, WalletKind } from '../../finTypes'
-import { fmtDate, money } from '../../format'
+import { fmtDate, money, plural } from '../../format'
 import { useAccounts, useToast } from '../../store'
 import type { Account, Currency } from '../../types'
 
@@ -81,12 +81,12 @@ function TradingCard({ a }: { a: Account }) {
   return (
     <div className="wallet-card" onClick={() => nav('/portfolio')} style={{ opacity: a.in_capital ? 1 : 0.65 }}>
       <i className="w-stripe" style={{ background: a.color ?? 'var(--s2)' }} />
-      <div className="w-top"><span>Торговый счёт</span><span className="badge">{a.base_currency}</span><span className="grow" />
+      <div className="w-top"><span className="badge">{a.base_currency}</span><span className="grow" />
         <label className="row small" onClick={(e) => e.stopPropagation()} title="Учитывать баланс счёта в капитале">
           <input type="checkbox" checked={a.in_capital} onChange={toggle} /> в капитале</label></div>
       <div className="w-name">{a.name}</div>
       <div className="w-bal">{money(a.balance, a.base_currency)}</div>
-      <div className="w-foot"><span className={a.pnl >= 0 ? 'pos' : 'neg'}>P&L {money(a.pnl, a.base_currency, { sign: true })}</span> · {a.trades} сделок</div>
+      <div className="w-foot"><span className={a.pnl >= 0 ? 'pos' : 'neg'}>P&L {money(a.pnl, a.base_currency, { sign: true })}</span> · {a.trades} {plural(a.trades, 'сделка', 'сделки', 'сделок')}</div>
     </div>
   )
 }
