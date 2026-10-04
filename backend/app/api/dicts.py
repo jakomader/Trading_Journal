@@ -110,7 +110,8 @@ def _dict_routes(model, path: str, title: str, usage):
         counts = usage(session)
         return [
             {"id": o.id, "name": o.name, "description": getattr(o, "description", None),
-             "color": getattr(o, "color", None), "usage": counts.get(o.id, 0)}
+             "color": getattr(o, "color", None), "rules": getattr(o, "rules", None) or [],
+             "kind": getattr(o, "kind", None), "usage": counts.get(o.id, 0)}
             for o in session.scalars(select(model).order_by(model.name))
         ]
 
@@ -152,6 +153,10 @@ def _fill(o, data: DictItemIn) -> None:
         o.description = data.description
     if hasattr(o, "color"):
         o.color = data.color
+    if hasattr(o, "rules") and data.rules is not None:
+        o.rules = [r.strip() for r in data.rules if r.strip()] or None
+    if hasattr(o, "kind"):
+        o.kind = data.kind
 
 
 def _setup_usage(session: Session) -> dict:

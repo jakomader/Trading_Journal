@@ -43,11 +43,13 @@ class TradeIn(BaseModel):
     entry_price: float | None = None
     exit_price: float | None = None
     stop_loss: float | None = None
+    take_profit: float | None = None
     volume: float | None = None
     leverage: float | None = Field(default=None, gt=0, le=1000)
     pnl: float = 0.0
     commission: float = 0.0
     plan_followed: bool | None = None
+    checklist: dict[str, bool] | None = None  # чек-лист входа: правило → выполнено
     comment: str | None = None
     tags: list[str] = []
     note_ids: list[int] = []
@@ -120,6 +122,7 @@ class SettingsIn(BaseModel):
     fin_goal_quarter: float | None = None
     fin_goal_year: float | None = None
     fin_budget_near: float | None = Field(default=None, gt=0, le=1)
+    common_rules: list[str] | None = None
 
 
 class AccountIn(BaseModel):
@@ -140,6 +143,9 @@ class AccountIn(BaseModel):
     archived: bool | None = None
     status: AccountStatus | None = None
     in_capital: bool | None = None
+    tinvest_account_id: str | None = None
+    api_enabled: bool | None = None
+    sync_from: date | None = None
 
     @field_validator("grade_risk", mode="before")
     @classmethod
@@ -165,6 +171,8 @@ class DictItemIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     description: str | None = None
     color: str | None = None
+    rules: list[str] | None = None  # сетап: правила чек-листа
+    kind: Literal["mistake", "emotion"] | None = None  # тег: ошибка или эмоция
 
 
 class NoteIn(BaseModel):

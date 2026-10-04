@@ -42,6 +42,11 @@ def account_out(session: Session, a: Account, ledger: trades_svc.Ledger | None =
         "archived": a.archived,
         "status": a.status,
         "in_capital": a.in_capital,
+        "tinvest_account_id": a.tinvest_account_id,
+        "api_enabled": a.api_enabled,
+        "sync_from": a.sync_from,
+        "last_sync_at": a.last_sync_at,
+        "last_sync_info": a.last_sync_info,
         "trades": len(ledger.rows),
         "open_trades": sum(1 for t in ledger.others if t.status == "open"),
         "balance": balance,
@@ -69,7 +74,7 @@ def _apply(a: Account, data: AccountIn, creating: bool) -> None:
     for k, v in values.items():
         if v is None and creating and k in defaults:
             v = defaults[k]
-        if v is not None or k in ("broker", "description", "color"):
+        if v is not None or k in ("broker", "description", "color", "tinvest_account_id", "sync_from"):
             setattr(a, k, v)
 
 

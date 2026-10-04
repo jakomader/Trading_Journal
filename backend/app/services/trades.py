@@ -355,6 +355,7 @@ def resolve_fx(session: Session, trade: Trade, account: Account, default_rate: f
 
 def apply_payload(session: Session, trade: Trade, data) -> list[str]:
     """Заполнить модель из schemas.TradeIn. Возвращает предупреждения."""
+    moved = (trade.entry_at, trade.exit_at, trade.entry_price, trade.direction, trade.instrument_id)
     account = get_account(session, data.account_id)
     trade.account = account
     trade.account_id = account.id
@@ -378,11 +379,13 @@ def apply_payload(session: Session, trade: Trade, data) -> list[str]:
     trade.entry_price = data.entry_price
     trade.exit_price = data.exit_price
     trade.stop_loss = data.stop_loss
+    trade.take_profit = data.take_profit
     trade.volume = data.volume
     trade.leverage = data.leverage
     trade.pnl = data.pnl
     trade.commission = data.commission or 0.0
     trade.plan_followed = data.plan_followed
+    trade.checklist = {k.strip(): bool(v) for k, v in data.checklist.items() if k.strip()} if data.checklist else None
     trade.comment = data.comment
     trade.status = data.status
     trade.result_r = data.result_r
@@ -394,6 +397,8 @@ def apply_payload(session: Session, trade: Trade, data) -> list[str]:
 
         trade.review_html = data.review_html
         trade.review_text = html_to_text(data.review_html)
+    if moved != (trade.entry_at, trade.exit_at, trade.entry_price, trade.direction, trade.instrument.id if trade.instrument else None):
+        trade.mae = trade.mfe = trade.excursion_at = None  # время, цена или инструмент изменились — пересчитать MAE/MFE
     trade.tags = tags_by_names(session, data.tags)
     trade.notes = list(session.scalars(select(Note).where(Note.id.in_(data.note_ids)))) if data.note_ids else []
     default_rate = float(settings_svc.get_all(session)["default_usd_rate"])
@@ -436,6 +441,8 @@ def instrument_out(i: Instrument | None) -> dict | None:
         "logo_url": f"/api/instruments/logo/{i.logo_id}" if i.logo_id else None,
         "source": i.source,
         "favorite": bool(i.favorite),
+        "point_value": i.point_value,
+        "tinvest": bool(i.tinvest_uid),
     }
 
 
@@ -494,11 +501,15 @@ def trade_out(t: Trade, row: calc.Row | None, s: calc.CalcSettings, full: bool =
         "entry_price": t.entry_price,
         "exit_price": t.exit_price,
         "stop_loss": t.stop_loss,
+        "take_profit": t.take_profit,
         "volume": t.volume,
         "leverage": t.leverage,
         "pnl": t.pnl,
         "commission": t.commission,
         "plan_followed": t.plan_followed,
+        "checklist": t.checklist,
+        "mae": t.mae,
+        "mfe": t.mfe,
         "comment": t.comment if full else (t.comment or "")[:300],
         "status": t.status,
         "result_r": t.result_r,

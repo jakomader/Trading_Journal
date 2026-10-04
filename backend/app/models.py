@@ -81,6 +81,12 @@ class Account(Base):
     status: Mapped[str] = mapped_column(String(24), default="ongoing", server_default="ongoing")
     # Входит ли счёт в личный капитал (проп-счёт — обычно нет: это деньги фирмы)
     in_capital: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # Автоимпорт сделок из T-Invest API: id брокерского счёта, включён ли импорт, с какой даты брать сделки
+    tinvest_account_id: Mapped[str | None] = mapped_column(String(64))
+    api_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    sync_from: Mapped[date | None] = mapped_column(Date)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_sync_info: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
 
     cash_flows: Mapped[list["CashFlow"]] = relationship(
@@ -98,6 +104,7 @@ class CashFlow(Base):
     amount: Mapped[float] = mapped_column(Float)  # в валюте счёта, со знаком
     kind: Mapped[str] = mapped_column(String(16), default="deposit")  # deposit | withdrawal | payout
     comment: Mapped[str | None] = mapped_column(Text)
+    external_id: Mapped[str | None] = mapped_column(String(64), index=True)  # id операции брокера (T-Invest)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
 
     account: Mapped["Account"] = relationship(back_populates="cash_flows")
@@ -129,6 +136,13 @@ class Instrument(Base):
     country: Mapped[str | None] = mapped_column(String(8))
     source: Mapped[str] = mapped_column(String(16), default="manual")  # tradingview | manual | import
     favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Данные T-Invest: идентификаторы и стоимость пункта цены (₽/$ за 1 единицу цены на 1 шт.:
+    # акции — 1, фьючерсы — стоимость шага / шаг цены, облигации — номинал / 100)
+    tinvest_uid: Mapped[str | None] = mapped_column(String(64))
+    figi: Mapped[str | None] = mapped_column(String(32))
+    class_code: Mapped[str | None] = mapped_column(String(32))
+    lot: Mapped[int | None] = mapped_column(Integer)
+    point_value: Mapped[float | None] = mapped_column(Float)
 
     @property
     def name(self) -> str:
@@ -140,6 +154,7 @@ class Setup(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
+    rules: Mapped[list | None] = mapped_column(JSON)  # чек-лист входа: правила сетапа
 
 
 class Tag(Base):
@@ -147,6 +162,7 @@ class Tag(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
     color: Mapped[str | None] = mapped_column(String(16))
+    kind: Mapped[str | None] = mapped_column(String(16))  # None — обычный тег | mistake — ошибка | emotion — эмоция
 
 
 class Trade(Base):
@@ -170,11 +186,17 @@ class Trade(Base):
     entry_price: Mapped[float | None] = mapped_column(Float)
     exit_price: Mapped[float | None] = mapped_column(Float)
     stop_loss: Mapped[float | None] = mapped_column(Float)
+    take_profit: Mapped[float | None] = mapped_column(Float)
     volume: Mapped[float | None] = mapped_column(Float)
     leverage: Mapped[float | None] = mapped_column(Float)  # плечо (для доходности на маржу, как в карточке биржи)
     pnl: Mapped[float] = mapped_column(Float, default=0.0)
     commission: Mapped[float] = mapped_column(Float, default=0.0)
     plan_followed: Mapped[bool | None] = mapped_column(Boolean)
+    checklist: Mapped[dict | None] = mapped_column(JSON)  # {правило: выполнено}
+    # Максимальное движение цены против позиции (MAE) и в её сторону (MFE) за время сделки, в единицах цены
+    mae: Mapped[float | None] = mapped_column(Float)
+    mfe: Mapped[float | None] = mapped_column(Float)
+    excursion_at: Mapped[datetime | None] = mapped_column(DateTime)
     comment: Mapped[str | None] = mapped_column(Text)
     # closed — закрыта (в статистике), open — открыта (In Progress), missed — пропущенный сетап
     status: Mapped[str] = mapped_column(String(8), default="closed", server_default="closed", index=True)
