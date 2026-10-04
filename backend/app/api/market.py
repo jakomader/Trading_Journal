@@ -1,4 +1,4 @@
-"""Брокер и рынок: подключение T-Invest, синхронизация счетов, свечи сделки, живые цены, MAE/MFE, дисциплина."""
+"""Рынок: свечи сделки, живые цены открытых позиций, MAE/MFE (ISS Мосбиржи), статистика дисциплины."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -9,87 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import discipline
-from ..models import Account, Tag, Trade
-from ..services import market, tinvest
-from ..services import settings as settings_svc
+from ..models import Tag, Trade
+from ..services import market
 from ..services import trades as trades_svc
 from .deps import Scope, SessionDep, ledger_for, scope
 
-router = APIRouter(prefix="/api", tags=["Брокер и рынок"])
-
-
-class TokenIn(BaseModel):
-    token: str = Field(min_length=10, max_length=512)
-
-
-class SyncIn(BaseModel):
-    account_id: int | None = None
-    auto: bool = False  # автосинхронизация при открытии журнала — только счета, не обновлявшиеся 5 минут
+router = APIRouter(prefix="/api", tags=["Рынок"])
 
 
 def _err(e: Exception) -> HTTPException:
     return HTTPException(502, str(e))
-
-
-# --- T-Invest ---------------------------------------------------------------------------------------------
-
-
-@router.get("/tinvest/status")
-def tinvest_status(session: Session = SessionDep):
-    token = tinvest.get_token(session)
-    accounts = session.scalars(select(Account).where(Account.tinvest_account_id.is_not(None))).all()
-    return {"has_token": bool(token), "token_hint": f"…{token[-4:]}" if token else None,
-            "linked": [{"id": a.id, "name": a.name, "tinvest_account_id": a.tinvest_account_id, "api_enabled": a.api_enabled,
-                        "last_sync_at": a.last_sync_at, "last_sync_info": a.last_sync_info} for a in accounts]}
-
-
-@router.put("/tinvest/token")
-def set_token(data: TokenIn, session: Session = SessionDep):
-    token = data.token.strip()
-    try:
-        with tinvest.Client(token) as api:
-            accounts = api.accounts()
-    except tinvest.TInvestError as e:
-        raise HTTPException(400, str(e)) from None
-    settings_svc.set_secret(session, tinvest.TOKEN_KEY, token)
-    return {"ok": True, "accounts": accounts}
-
-
-@router.delete("/tinvest/token", status_code=204)
-def delete_token(session: Session = SessionDep):
-    settings_svc.set_secret(session, tinvest.TOKEN_KEY, None)
-
-
-@router.get("/tinvest/accounts")
-def tinvest_accounts(session: Session = SessionDep):
-    try:
-        with tinvest.client(session) as api:
-            return api.accounts()
-    except tinvest.TInvestError as e:
-        raise _err(e) from None
-
-
-@router.post("/tinvest/sync")
-def sync(data: SyncIn, session: Session = SessionDep):
-    if data.account_id:
-        accounts = [trades_svc.get_account(session, data.account_id)]
-    elif data.auto:
-        if not tinvest.get_token(session):
-            return {"results": [], "changed": False}
-        accounts = tinvest.due_accounts(session)
-    else:
-        accounts = session.scalars(select(Account).where(Account.api_enabled.is_(True), Account.archived.is_(False))).all()
-    results, changed = [], False
-    for a in accounts:
-        try:
-            info = tinvest.sync_account(session, a)
-            changed |= bool(info["trades_new"] or info["trades_updated"] or info["cash_new"])
-            results.append({"account_id": a.id, "name": a.name, **info})
-        except tinvest.TInvestError as e:
-            if data.account_id:
-                raise _err(e) from None
-            results.append({"account_id": a.id, "name": a.name, "ok": False, "error": str(e)})
-    return {"results": results, "changed": changed}
 
 
 # --- Свечи и MAE/MFE --------------------------------------------------------------------------------------
@@ -110,10 +39,7 @@ def trade_candles(trade_id: int, interval: str | None = None, session: Session =
         raise HTTPException(422, "У сделки нет инструмента")
     src = market.source_for(session, t.instrument)
     if src is None:
-        msg = (f"Котировки {t.instrument.symbol} (СПБ биржа) есть только в T-Invest — подключите токен в «Настройках» → «T-Invest API»"
-               if market.tinvest_only(t.instrument) and not tinvest.get_token(session)
-               else f"Нет источника котировок для {t.instrument.symbol}: графики строятся по инструментам Мосбиржи и T-Invest (нужен токен)")
-        return {"source": None, "candles": [], "message": msg}
+        return {"source": None, "candles": [], "message": f"Нет котировок для {t.instrument.symbol}: графики строятся по инструментам Мосбиржи"}
     iv, start, end = market.chart_window(src, t.entry_at, t.exit_at)
     if interval in market.intervals_for(src):
         iv = interval
@@ -130,8 +56,7 @@ def trade_candles(trade_id: int, interval: str | None = None, session: Session =
     except market.MarketError as e:
         raise _err(e) from None
     return {"source": src.label, "interval": iv, "intervals": market.intervals_for(src),
-            "candles": [c.out() for c in cs], "mae": t.mae, "mfe": t.mfe,
-            "point_value": t.instrument.point_value}
+            "candles": [c.out() for c in cs], "mae": t.mae, "mfe": t.mfe}
 
 
 class ExcursionIn(BaseModel):

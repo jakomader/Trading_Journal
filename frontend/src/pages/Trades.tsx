@@ -82,7 +82,7 @@ export default function Trades() {
   const allSelected = items.length > 0 && items.every((t) => selected.has(t.id))
 
   const deleteSelected = async () => {
-    if (!confirm(`Удалить ${selected.size} сделок без возможности восстановления? Скриншоты и картинки разбора удалятся с диска, сделки из T-Invest не будут импортированы снова.`)) return
+    if (!confirm(`Удалить ${selected.size} сделок без возможности восстановления? Скриншоты и картинки разбора удалятся с диска.`)) return
     let backups = 0
     for (const id of selected) backups = Math.max(backups, (await api.del<{ backups: number }>(`/api/trades/${id}`))?.backups ?? 0)
     setSelected(new Set())
@@ -177,7 +177,7 @@ export default function Trades() {
                           </div>
                         </td>
                         {showAccount && <td><span className="row nowrap"><i className="acc-dot" style={{ background: t.account?.color ?? 'var(--s1)' }} />{t.account?.name}</span></td>}
-                        <td className="num muted">{c?.seq ?? '—'}{t.parent_id && <span className="badge" title="Копия сделки" style={{ marginLeft: 4 }}>⧉</span>}{t.source === 'tinvest' && <span className="badge" title="Импорт из T-Invest" style={{ marginLeft: 4 }}>T</span>}</td>
+                        <td className="num muted">{c?.seq ?? '—'}{t.parent_id && <span className="badge" title="Копия сделки" style={{ marginLeft: 4 }}>⧉</span>}</td>
                         <td className="nowrap">{fmtDateTime(t.entry_at)}</td>
                         <td style={{ minWidth: 160 }}><InstrumentLabel i={t.instrument} sub={t.currency !== ccy ? t.currency : t.instrument?.exchange ?? undefined} /></td>
                         <td><DirBadge d={t.direction} /></td>

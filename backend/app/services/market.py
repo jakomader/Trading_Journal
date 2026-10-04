@@ -1,7 +1,7 @@
 """Рыночные данные для журнала: свечи для графика сделки, последние цены открытых позиций, MAE/MFE.
 
-Источники: T-Invest API (если задан токен; данные в реальном времени) и ISS Мосбиржи (без токена,
-бесплатные данные с задержкой до 15 минут). Инструменты вне Мосбиржи без токена не поддерживаются.
+Источник — ISS Мосбиржи (бесплатно, без ключей; данные с задержкой до 15 минут). Инструменты вне Мосбиржи
+не поддерживаются.
 """
 from __future__ import annotations
 
@@ -10,26 +10,17 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Instrument, Trade
-from . import tinvest
 
 MSK = timezone(timedelta(hours=3))
 ISS = "https://iss.moex.com/iss"
 MOEX_EXCHANGES = {"MOEX", "RUS", "MOEX_BONDS", "FORTS", "MICEX"}
 LIVE_TTL = 40.0  # секунд — не чаще одного запроса цены на инструмент
 
-# интервал: (секунд, enum T-Invest, макс. окно запроса T-Invest, код интервала ISS или None)
-INTERVALS = {
-    "1m": (60, "CANDLE_INTERVAL_1_MIN", timedelta(days=1), 1),
-    "5m": (300, "CANDLE_INTERVAL_5_MIN", timedelta(days=7), None),
-    "10m": (600, "CANDLE_INTERVAL_10_MIN", timedelta(days=7), 10),
-    "15m": (900, "CANDLE_INTERVAL_15_MIN", timedelta(days=21), None),
-    "1h": (3600, "CANDLE_INTERVAL_HOUR", timedelta(days=90), 60),
-    "1d": (86400, "CANDLE_INTERVAL_DAY", timedelta(days=6 * 365), 24),
-}
+# интервал: (секунд, код интервала ISS)
+INTERVALS = {"1m": (60, 1), "10m": (600, 10), "1h": (3600, 60), "1d": (86400, 24)}
 CHART_TARGET = 600  # не больше стольких свечей на графике
 
 
@@ -51,8 +42,8 @@ class Candle:
 
 @dataclass(frozen=True)
 class Source:
-    kind: str  # tinvest | moex
-    id: str  # UID T-Invest или SECID Мосбиржи
+    kind: str  # moex
+    id: str  # SECID Мосбиржи
     label: str
 
 
@@ -67,55 +58,10 @@ def aware(dt: datetime) -> datetime:
 
 
 def is_moex(inst: Instrument) -> bool:
-    if inst.class_code:  # инструмент из T-Invest: биржа — по классу (СПБ биржи нет в ISS Мосбиржи)
-        return tinvest.exchange_for(inst.class_code) == "MOEX"
     return (inst.exchange or "").upper() in MOEX_EXCHANGES
 
 
-def tinvest_only(inst: Instrument) -> bool:
-    """Котировки есть только в T-Invest: инструменты СПБ биржи (вечные фьючерсы, иностранные акции)."""
-    return not is_moex(inst) and (bool(inst.tinvest_uid) or (inst.exchange or "").upper().startswith("SPB"))
-
-
-def _link_tinvest(session: Session, api: tinvest.Client, inst: Instrument) -> None:
-    """Найти инструмент журнала в T-Invest по тикеру и запомнить UID и стоимость пункта."""
-    for x in api.find(inst.symbol):
-        if (tinvest.g(x, "ticker") or "").upper() == inst.symbol.upper() and tinvest.g(x, "uid"):
-            uid = tinvest.g(x, "uid")
-            other = session.scalar(select(Instrument).where(Instrument.tinvest_uid == uid, Instrument.id != inst.id))
-            if other is not None:
-                return
-            info = api.instrument(uid)
-            inst.tinvest_uid = uid
-            inst.figi = tinvest.g(info, "figi")
-            inst.class_code = tinvest.g(info, "class_code")
-            inst.lot = int(tinvest.g(info, "lot") or 1)
-            inst.point_value = 1.0
-            if tinvest.g(info, "instrument_type") == "futures":
-                fut = api.future(uid)
-                step = tinvest.num(tinvest.g(fut, "min_price_increment"))
-                amount = tinvest.num(tinvest.g(fut, "min_price_increment_amount"))
-                if step and amount:
-                    inst.point_value = amount / step
-            session.commit()
-            return
-
-
-def source_for(session: Session, inst: Instrument, api: tinvest.Client | None = None) -> Source | None:
-    if tinvest.get_token(session):
-        if not inst.tinvest_uid and (is_moex(inst) or tinvest_only(inst)):
-            try:
-                own = api is None
-                api = api or tinvest.client(session)
-                try:
-                    _link_tinvest(session, api, inst)
-                finally:
-                    if own:
-                        api.close()
-            except tinvest.TInvestError:
-                pass
-        if inst.tinvest_uid:
-            return Source("tinvest", inst.tinvest_uid, "T-Invest")
+def source_for(session: Session, inst: Instrument) -> Source | None:
     if is_moex(inst):
         return Source("moex", inst.symbol, "Мосбиржа (ISS, задержка до 15 мин)")
     return None
@@ -191,42 +137,13 @@ def _moex_last(secid: str) -> tuple[float, datetime] | None:
 _candle_cache: dict[tuple, tuple[float, list[Candle]]] = {}
 
 
-def _tinvest_candles(api: tinvest.Client, uid: str, start: datetime, end: datetime, iv: str) -> list[Candle]:
-    _, enum, window, _ = INTERVALS[iv]
-    out: list[Candle] = []
-    cur = start
-    while cur < end:
-        nxt = min(cur + window, end)
-        for c in api.candles(uid, cur, nxt, enum):
-            t = tinvest.ts(tinvest.g(c, "time"))
-            out.append(Candle(int(t.timestamp()), tinvest.num(c.get("open")), tinvest.num(c.get("high")),
-                              tinvest.num(c.get("low")), tinvest.num(c.get("close"))))
-        cur = nxt
-    seen, uniq = set(), []
-    for c in sorted(out, key=lambda c: c.t):
-        if c.t not in seen:
-            seen.add(c.t)
-            uniq.append(c)
-    return uniq
-
-
 def candles(session: Session, src: Source, start: datetime, end: datetime, iv: str) -> list[Candle]:
     start, end = aware(start), aware(end)
     key = (src.kind, src.id, iv, int(start.timestamp()), int(end.timestamp()))
     hit = _candle_cache.get(key)
     if hit and hit[0] > _time.monotonic():
         return hit[1]
-    if src.kind == "tinvest":
-        with tinvest.client(session) as api:
-            try:
-                data = _tinvest_candles(api, src.id, start, end, iv)
-            except tinvest.TInvestError as e:
-                raise MarketError(str(e)) from e
-    else:
-        code = INTERVALS[iv][3]
-        if code is None:
-            raise MarketError(f"Интервал {iv} недоступен на Мосбирже")
-        data = _moex_candles(src.id, start, end, code)
+    data = _moex_candles(src.id, start, end, INTERVALS[iv][1])
     finished = end < datetime.now(timezone.utc) - timedelta(hours=1)
     _candle_cache[key] = (_time.monotonic() + (6 * 3600 if finished else 60), data)
     if len(_candle_cache) > 300:
@@ -235,7 +152,7 @@ def candles(session: Session, src: Source, start: datetime, end: datetime, iv: s
 
 
 def intervals_for(src: Source) -> list[str]:
-    return [k for k, v in INTERVALS.items() if src.kind == "tinvest" or v[3] is not None]
+    return list(INTERVALS)
 
 
 def chart_window(src: Source, entry: datetime, exit_: datetime | None) -> tuple[str, datetime, datetime]:
@@ -258,8 +175,8 @@ def chart_window(src: Source, entry: datetime, exit_: datetime | None) -> tuple[
 def excursion_interval(src: Source, entry: datetime, exit_: datetime) -> str:
     """Самые мелкие свечи, которыми сделку можно покрыть без лишних запросов."""
     span = (aware(exit_) - aware(entry)).total_seconds()
-    for iv, limit in (("1m", 86400), ("5m", 7 * 86400), ("10m", 7 * 86400), ("1h", 90 * 86400)):
-        if span <= limit and iv in intervals_for(src):
+    for iv, limit in (("1m", 86400), ("10m", 7 * 86400), ("1h", 90 * 86400)):
+        if span <= limit:
             return iv
     return "1d"
 
@@ -310,37 +227,22 @@ _price_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
 def last_prices(session: Session, sources: list[Source]) -> dict[tuple[str, str], dict]:
     now = _time.monotonic()
-    out, need_ti, need_moex = {}, [], []
+    out, need = {}, []
     for s in {(x.kind, x.id): x for x in sources}.values():
         hit = _price_cache.get((s.kind, s.id))
         if hit and hit[0] > now:
             out[(s.kind, s.id)] = hit[1]
-        elif s.kind == "tinvest":
-            need_ti.append(s)
         else:
-            need_moex.append(s)
+            need.append(s)
     errors = []
-    if need_ti:
-        try:
-            with tinvest.client(session) as api:
-                for p in api.last_prices([s.id for s in need_ti]):
-                    uid = tinvest.g(p, "instrument_uid")
-                    price = tinvest.num(tinvest.g(p, "price"))
-                    if uid and price:
-                        at = tinvest.ts(tinvest.g(p, "time"))
-                        out[("tinvest", uid)] = {"price": price, "time": at.isoformat() if at else None, "source": "T-Invest"}
-        except tinvest.TInvestError as e:
-            errors.append(str(e))
-    for s in need_moex:
+    for s in need:
         try:
             res = _moex_last(s.id)
         except MarketError as e:
             errors.append(str(e))
             continue
         if res:
-            out[("moex", s.id)] = {"price": res[0], "time": res[1].isoformat(), "source": "Мосбиржа, задержка до 15 мин"}
-    for s in need_ti + need_moex:  # свежие цены — в кэш
-        if (s.kind, s.id) in out:
+            out[(s.kind, s.id)] = {"price": res[0], "time": res[1].isoformat(), "source": "Мосбиржа, задержка до 15 мин"}
             _price_cache[(s.kind, s.id)] = (now + LIVE_TTL, out[(s.kind, s.id)])
     if errors:
         out[("error", "")] = {"error": errors[0]}
@@ -350,5 +252,4 @@ def last_prices(session: Session, sources: list[Source]) -> dict[tuple[str, str]
 def unrealized(t: Trade, price: float) -> float:
     """Нереализованный результат открытой позиции в валюте сделки."""
     sign = 1 if t.direction == "long" else -1
-    pv = (t.instrument.point_value if t.instrument and t.instrument.point_value else 1.0)
-    return sign * (price - (t.entry_price or 0.0)) * (t.volume or 0.0) * pv
+    return sign * (price - (t.entry_price or 0.0)) * (t.volume or 0.0)

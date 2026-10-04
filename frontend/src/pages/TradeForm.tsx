@@ -176,9 +176,8 @@ export default function TradeForm() {
   const riskBase = riskPct !== null ? depositBefore * (riskPct / 100) : null
   const riskCcy = riskBase !== null && rateToBase ? riskBase / rateToBase : null
   const entry = n(f.entry_price), stop = n(f.stop_loss), exit = n(f.exit_price), vol = n(f.volume)
-  const pv = f.instrument?.point_value ?? 1  // стоимость пункта цены (фьючерсы T-Invest), иначе 1
-  const suggestedVolume = riskCcy !== null && entry !== null && stop !== null && entry !== stop ? riskCcy / (Math.abs(entry - stop) * pv) : null
-  const pricePnl = entry !== null && exit !== null && vol !== null ? (exit - entry) * vol * pv * (f.direction === 'long' ? 1 : -1) : null
+  const suggestedVolume = riskCcy !== null && entry !== null && stop !== null && entry !== stop ? riskCcy / Math.abs(entry - stop) : null
+  const pricePnl = entry !== null && exit !== null && vol !== null ? (exit - entry) * vol * (f.direction === 'long' ? 1 : -1) : null
 
   // Чек-лист входа: общие правила + правила выбранного сетапа
   const setupRules = (setups.data ?? []).find((x) => x.name === f.setup.trim())?.rules ?? []
@@ -249,8 +248,7 @@ export default function TradeForm() {
   }
 
   const remove = async () => {
-    const fromApi = trade.data?.source === 'tinvest'
-    if (!tradeId || !confirm(`Удалить сделку без возможности восстановления? Скриншоты и картинки разбора удалятся с диска.${fromApi ? ' Сделка из T-Invest не будет импортирована снова.' : ''}`)) return
+    if (!tradeId || !confirm(`Удалить сделку без возможности восстановления? Скриншоты и картинки разбора удалятся с диска.`)) return
     const r = await api.del<{ backups: number }>(`/api/trades/${tradeId}`)
     qc.invalidateQueries()
     toast('ok', 'Сделка удалена')
@@ -311,10 +309,6 @@ export default function TradeForm() {
       )}
       {!blocked && check.data?.violation && <div className="warn-box" style={{ marginBottom: 16 }}>⚠ {check.data.message}</div>}
       {errors.length > 0 && <div className="err-box" style={{ marginBottom: 16 }}>{errors.map((e) => <div key={e}>{e}</div>)}</div>}
-      {trade.data?.source === 'tinvest' && (
-        <div className="info-box" style={{ marginBottom: 16 }}>Сделка импортирована из T-Invest: время, цены, объём, P&L и комиссия обновляются при синхронизации.
-          Сетап, оценку, риск, стоп, тейк, теги, чек-лист и разбор заполняете вы — их синхронизация не трогает.</div>
-      )}
 
       <div className="split">
         <div className="stack">
@@ -599,7 +593,7 @@ export default function TradeForm() {
             <div><kbd>⌘/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> — сохранить и новая</div>
             <div><kbd>Ctrl</kbd>+<kbd>V</kbd> — вставить скриншот</div>
             <div><kbd>Esc</kbd> — назад</div>
-            {trade.data && <div style={{ marginTop: 6 }}>Источник: {trade.data.source === 'excel' ? 'импорт Excel' : trade.data.source === 'csv' ? 'импорт CSV' : trade.data.source === 'tinvest' ? 'T-Invest API' : 'вручную'} · вход {fmtDate(trade.data.entry_at)}</div>}
+            {trade.data && <div style={{ marginTop: 6 }}>Источник: {trade.data.source === 'excel' ? 'импорт Excel' : trade.data.source === 'csv' ? 'импорт CSV' : 'вручную'} · вход {fmtDate(trade.data.entry_at)}</div>}
           </div>
         </div>
       </div>

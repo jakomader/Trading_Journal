@@ -143,9 +143,6 @@ class AccountIn(BaseModel):
     archived: bool | None = None
     status: AccountStatus | None = None
     in_capital: bool | None = None
-    tinvest_account_id: str | None = None
-    api_enabled: bool | None = None
-    sync_from: date | None = None
 
     @field_validator("grade_risk", mode="before")
     @classmethod

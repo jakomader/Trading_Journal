@@ -29,11 +29,6 @@ export interface Account {
   archived: boolean
   status: AccountStatus
   in_capital: boolean
-  tinvest_account_id: string | null
-  api_enabled: boolean
-  sync_from: string | null
-  last_sync_at: string | null
-  last_sync_info: SyncInfo | null
   trades: number
   open_trades: number
   balance: number
@@ -44,17 +39,6 @@ export interface Account {
   deposits: number
   withdrawals: number
   payouts: number
-}
-
-export interface SyncInfo {
-  at: string
-  ok: boolean
-  error?: string
-  trades_new?: number
-  trades_updated?: number
-  open?: number
-  cash_new?: number
-  skipped?: string[]
 }
 
 export interface CashFlow {
@@ -87,8 +71,6 @@ export interface Instrument {
   source?: string
   trades?: number
   favorite?: boolean
-  point_value?: number | null
-  tinvest?: boolean
 }
 
 export interface Media {

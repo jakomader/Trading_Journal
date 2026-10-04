@@ -62,7 +62,7 @@ function ExcursionButton({ left }: { left: number }) {
     }
   }
   return (
-    <button className="btn btn-sm" onClick={run} disabled={busy !== null} title="Берёт свечи за время каждой закрытой сделки — T-Invest или Мосбиржа">
+    <button className="btn btn-sm" onClick={run} disabled={busy !== null} title="Берёт свечи Мосбиржи за время каждой закрытой сделки">
       <Calculator size={13} /> {busy ?? `Рассчитать по истории${left ? ` (${left})` : ''}`}
     </button>
   )
@@ -154,7 +154,7 @@ export default function DisciplineStats() {
           <span className="hint">насколько цена уходила против позиции (MAE) и в её сторону (MFE) · посчитано {ex.measured} из {ex.total}, в R — где есть стоп ({ex.with_stop})</span>
           <div className="right"><ExcursionButton left={ex.total - ex.measured} /></div>
         </div>
-        {ex.with_stop === 0 ? <Empty>MAE/MFE считаются по свечам T-Invest или Мосбиржи за время сделки и выражаются в R через стоп.
+        {ex.with_stop === 0 ? <Empty>MAE/MFE считаются по свечам Мосбиржи за время сделки и выражаются в R через стоп.
           Откройте сделку (график посчитает их сам) или нажмите «Рассчитать по истории».</Empty> : (
           <div className="grid grid-2">
             <div className="kv">

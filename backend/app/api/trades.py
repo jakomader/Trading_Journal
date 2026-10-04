@@ -11,7 +11,7 @@ from .. import calc
 from sqlalchemy import func, select
 
 from .. import config
-from ..models import DeletedImport, Media, Note, Trade
+from ..models import Media, Note, Trade
 from ..schemas import CopyIn, TradeIn
 from ..services import backup as backup_svc, media as media_svc, trades as trades_svc
 from .deps import Scope, SessionDep, ledger_for, scope
@@ -182,8 +182,8 @@ def _review_images(session: Session, t: Trade) -> list[Media]:
 
 @router.delete("/{trade_id}")
 def delete_trade(trade_id: int, session: Session = SessionDep):
-    """Удаление без следов: скриншоты и картинки разбора — с диска, импортированная сделка не вернётся при синхронизации,
-    старые версии записей вычищаются из журнала SQLite (удалённое и так затирается — secure_delete)."""
+    """Удаление без следов: скриншоты и картинки разбора — с диска, старые версии записей вычищаются
+    из журнала SQLite (удалённое и так затирается — secure_delete)."""
     t = session.get(Trade, trade_id)
     if t is None:
         raise HTTPException(404, "Сделка не найдена")
@@ -193,8 +193,6 @@ def delete_trade(trade_id: int, session: Session = SessionDep):
     for m in _review_images(session, t):
         media_svc.delete_files(m)
         session.delete(m)
-    if t.import_hash and t.import_hash.startswith("ti:"):
-        session.merge(DeletedImport(hash=t.import_hash))
     session.delete(t)
     session.commit()
     with session.get_bind().connect() as c:

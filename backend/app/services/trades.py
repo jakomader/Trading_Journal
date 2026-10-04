@@ -441,8 +441,6 @@ def instrument_out(i: Instrument | None) -> dict | None:
         "logo_url": f"/api/instruments/logo/{i.logo_id}" if i.logo_id else None,
         "source": i.source,
         "favorite": bool(i.favorite),
-        "point_value": i.point_value,
-        "tinvest": bool(i.tinvest_uid),
     }
 
 

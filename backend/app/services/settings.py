@@ -115,32 +115,11 @@ DEFAULT_TEMPLATES = {
 TEMPLATE_TYPES = {"trade": "Разбор сделки"}
 
 
-SECRET = "secret."  # префикс ключей, которые не отдаются в /api/settings (токены API)
-
-
 def get_all(session: Session) -> dict:
     data = copy.deepcopy(DEFAULTS)
     for row in session.query(Setting).all():
-        if not row.key.startswith(SECRET):
-            data[row.key] = row.value
+        data[row.key] = row.value
     return data
-
-
-def get_secret(session: Session, name: str) -> str | None:
-    row = session.get(Setting, SECRET + name)
-    return row.value if row and row.value else None
-
-
-def set_secret(session: Session, name: str, value: str | None) -> None:
-    row = session.get(Setting, SECRET + name)
-    if value:
-        if row is None:
-            session.add(Setting(key=SECRET + name, value=value))
-        else:
-            row.value = value
-    elif row is not None:
-        session.delete(row)
-    session.commit()
 
 
 def update(session: Session, values: dict) -> dict:

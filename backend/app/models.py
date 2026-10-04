@@ -81,12 +81,6 @@ class Account(Base):
     status: Mapped[str] = mapped_column(String(24), default="ongoing", server_default="ongoing")
     # Входит ли счёт в личный капитал (проп-счёт — обычно нет: это деньги фирмы)
     in_capital: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
-    # Автоимпорт сделок из T-Invest API: id брокерского счёта, включён ли импорт, с какой даты брать сделки
-    tinvest_account_id: Mapped[str | None] = mapped_column(String(64))
-    api_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
-    sync_from: Mapped[date | None] = mapped_column(Date)
-    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime)
-    last_sync_info: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
 
     cash_flows: Mapped[list["CashFlow"]] = relationship(
@@ -104,7 +98,6 @@ class CashFlow(Base):
     amount: Mapped[float] = mapped_column(Float)  # в валюте счёта, со знаком
     kind: Mapped[str] = mapped_column(String(16), default="deposit")  # deposit | withdrawal | payout
     comment: Mapped[str | None] = mapped_column(Text)
-    external_id: Mapped[str | None] = mapped_column(String(64), index=True)  # id операции брокера (T-Invest)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
 
     account: Mapped["Account"] = relationship(back_populates="cash_flows")
@@ -136,13 +129,6 @@ class Instrument(Base):
     country: Mapped[str | None] = mapped_column(String(8))
     source: Mapped[str] = mapped_column(String(16), default="manual")  # tradingview | manual | import
     favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
-    # Данные T-Invest: идентификаторы и стоимость пункта цены (₽/$ за 1 единицу цены на 1 шт.:
-    # акции — 1, фьючерсы — стоимость шага / шаг цены, облигации — номинал / 100)
-    tinvest_uid: Mapped[str | None] = mapped_column(String(64))
-    figi: Mapped[str | None] = mapped_column(String(32))
-    class_code: Mapped[str | None] = mapped_column(String(32))
-    lot: Mapped[int | None] = mapped_column(Integer)
-    point_value: Mapped[float | None] = mapped_column(Float)
 
     @property
     def name(self) -> str:
@@ -228,15 +214,6 @@ class Trade(Base):
         back_populates="trade", lazy="selectin", order_by="Media.position", cascade="all, delete-orphan"
     )
     notes: Mapped[list["Note"]] = relationship(secondary=note_trades, back_populates="trades", lazy="selectin")
-
-
-class DeletedImport(Base):
-    """Удалённая пользователем импортированная сделка: только хэш ключа импорта (без данных сделки),
-    чтобы синхронизация с брокером не создала её снова."""
-
-    __tablename__ = "deleted_imports"
-    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    deleted_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
 
 
 class Media(Base):

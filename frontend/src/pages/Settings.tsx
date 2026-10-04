@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import RichEditor from '../components/RichEditor'
-import TInvestSettings from '../components/TInvestSettings'
 import { InstrumentLabel, Loading } from '../components/ui'
 import { useApp, useSettings, useToast } from '../store'
 import { THEMES } from '../themes'
@@ -238,7 +237,6 @@ export default function SettingsPage() {
       <div className="stack">
         <ThemeSection />
         <General />
-        <TInvestSettings />
         <CommonRules />
         <div className="grid grid-3">
           <DictEditor path="setups" title="Сетапы" withDescription withRules />
