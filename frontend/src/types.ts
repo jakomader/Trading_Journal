@@ -29,6 +29,11 @@ export interface Account {
   archived: boolean
   status: AccountStatus
   in_capital: boolean
+  tinvest_account_id: string | null
+  api_enabled: boolean
+  sync_from: string | null
+  last_sync_at: string | null
+  last_sync_info: SyncInfo | null
   trades: number
   open_trades: number
   balance: number
@@ -39,6 +44,17 @@ export interface Account {
   deposits: number
   withdrawals: number
   payouts: number
+}
+
+export interface SyncInfo {
+  at: string
+  ok: boolean
+  error?: string
+  trades_new?: number
+  trades_updated?: number
+  open?: number
+  cash_new?: number
+  skipped?: string[]
 }
 
 export interface CashFlow {
@@ -71,6 +87,8 @@ export interface Instrument {
   source?: string
   trades?: number
   favorite?: boolean
+  point_value?: number | null
+  tinvest?: boolean
 }
 
 export interface Media {
@@ -136,11 +154,15 @@ export interface Trade {
   entry_price: number | null
   exit_price: number | null
   stop_loss: number | null
+  take_profit: number | null
   volume: number | null
   leverage: number | null
   pnl: number
   commission: number
   plan_followed: boolean | null
+  checklist: Record<string, boolean> | null
+  mae: number | null
+  mfe: number | null
   comment: string | null
   source: string
   tags: string[]
@@ -333,6 +355,7 @@ export interface Settings {
   account_statuses: Record<AccountStatus, string>
   attr_kinds: Record<'timeframe' | 'style' | 'execution', string>
   note_bias: Record<Bias, string>
+  common_rules?: string[]
 }
 
 export type Attrs = Record<'timeframe' | 'style' | 'execution', { id: number; name: string }[]>
@@ -342,5 +365,20 @@ export interface DictItem {
   name: string
   description: string | null
   color: string | null
+  rules?: string[]
+  kind?: 'mistake' | 'emotion' | null
   usage: number
 }
+
+export interface LiveItem {
+  trade_id: number
+  account_id: number
+  source: string | null
+  price: number | null
+  time?: string
+  unrealized?: number
+  unrealized_base?: number
+  r?: number | null
+}
+
+export interface LiveResp { items: LiveItem[]; ttl: number; error: string | null }

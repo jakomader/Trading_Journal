@@ -7,6 +7,7 @@ import { api, downloadUrl } from '../api'
 import FiltersBar from '../components/FiltersBar'
 import Lightbox from '../components/Lightbox'
 import { DirBadge, Empty, GradeBadge, InstrumentLabel, Loading, PnlBadge, RBadge, RetBadge } from '../components/ui'
+import { useLive } from '../live'
 import { DIRECTION_RU, fmtDateTime, fmtDuration, money, pct, rMult, STATUS_RU, WEEKDAYS } from '../format'
 import { useAccounts, useCurrentAccount, useScopeParams, useToast } from '../store'
 import type { Currency, Summary, Trade } from '../types'
@@ -58,6 +59,7 @@ export default function Trades() {
   })
   const summary = useQuery({ queryKey: ['summary', params], queryFn: () => api.get<Summary>('/api/stats/summary', params) })
   const items = useMemo(() => list.data?.items ?? [], [list.data])
+  const live = useLive(items.some((t) => t.status === 'open'))
   const ccy = list.data?.currency ?? 'RUB'
   const accounts = useAccounts()
   const combined = !acc
@@ -173,7 +175,7 @@ export default function Trades() {
                           </div>
                         </td>
                         {showAccount && <td><span className="row nowrap"><i className="acc-dot" style={{ background: t.account?.color ?? 'var(--s1)' }} />{t.account?.name}</span></td>}
-                        <td className="num muted">{c?.seq ?? '—'}{t.parent_id && <span className="badge" title="Копия сделки" style={{ marginLeft: 4 }}>⧉</span>}</td>
+                        <td className="num muted">{c?.seq ?? '—'}{t.parent_id && <span className="badge" title="Копия сделки" style={{ marginLeft: 4 }}>⧉</span>}{t.source === 'tinvest' && <span className="badge" title="Импорт из T-Invest" style={{ marginLeft: 4 }}>T</span>}</td>
                         <td className="nowrap">{fmtDateTime(t.entry_at)}</td>
                         <td style={{ minWidth: 160 }}><InstrumentLabel i={t.instrument} sub={t.currency !== ccy ? t.currency : t.instrument?.exchange ?? undefined} /></td>
                         <td><DirBadge d={t.direction} /></td>
@@ -191,8 +193,11 @@ export default function Trades() {
                           </>
                         ) : (
                           <>
-                            <td className="r"><StatusBadge t={t} /></td>
-                            <td className="r small muted">{t.potential_r != null ? `упущено ${rMult(t.potential_r)}` : '—'}</td>
+                            <td className="r">{live.byTrade.get(t.id)?.unrealized_base != null
+                              ? <span title={`Нереализованный P&L · ${live.byTrade.get(t.id)!.source} · цена ${live.byTrade.get(t.id)!.price}`}>
+                                  <PnlBadge v={live.byTrade.get(t.id)!.unrealized_base!} ccy={t.account?.base_currency ?? ccy} /> <span className="badge badge-blue">●</span></span>
+                              : <StatusBadge t={t} />}</td>
+                            <td className="r small muted">{t.potential_r != null ? `упущено ${rMult(t.potential_r)}` : live.byTrade.get(t.id)?.r != null ? <RBadge v={live.byTrade.get(t.id)!.r!} /> : '—'}</td>
                             <td className="r muted">—</td>
                           </>
                         )}

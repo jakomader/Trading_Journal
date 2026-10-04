@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import RichEditor from '../components/RichEditor'
+import TInvestSettings from '../components/TInvestSettings'
 import { InstrumentLabel, Loading } from '../components/ui'
 import { useApp, useSettings, useToast } from '../store'
 import { THEMES } from '../themes'
@@ -62,7 +63,11 @@ function General() {
   )
 }
 
-function DictEditor({ path, title, withColor, withDescription }: { path: string; title: string; withColor?: boolean; withDescription?: boolean }) {
+const KIND_RU = { mistake: 'ошибка', emotion: 'эмоция' } as const
+
+function DictEditor({ path, title, withColor, withDescription, withRules, withKind }: {
+  path: string; title: string; withColor?: boolean; withDescription?: boolean; withRules?: boolean; withKind?: boolean
+}) {
   const qc = useQueryClient()
   const toast = useToast()
   const q = useQuery({ queryKey: [path], queryFn: () => api.get<DictItem[]>(`/api/${path}`) })
@@ -85,16 +90,28 @@ function DictEditor({ path, title, withColor, withDescription }: { path: string;
             {editing?.id === x.id ? (
               <>
                 {withColor && <input type="color" value={editing.color ?? '#3987e5'} onChange={(e) => setEditing({ ...editing, color: e.target.value })} style={{ width: 40, padding: 2 }} />}
-                <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-                {withDescription && <input value={editing.description ?? ''} placeholder="Описание / правила входа" onChange={(e) => setEditing({ ...editing, description: e.target.value })} />}
-                <button className="btn btn-sm btn-primary" onClick={() => call(() => api.put(`/api/${path}/${x.id}`, editing)).then(() => setEditing(null))}>OK</button>
+                <div className="stack grow" style={{ gap: 6 }}>
+                  <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+                  {withDescription && <input value={editing.description ?? ''} placeholder="Описание" onChange={(e) => setEditing({ ...editing, description: e.target.value })} />}
+                  {withRules && <textarea rows={3} value={(editing.rules ?? []).join('\n')} placeholder={'Правила чек-листа — по одному в строке\nНапр.: Пробой на объёме'}
+                    onChange={(e) => setEditing({ ...editing, rules: e.target.value.split('\n') })} />}
+                  {withKind && (
+                    <div className="seg" style={{ alignSelf: 'flex-start' }}>
+                      <button className={!editing.kind ? 'on' : ''} onClick={() => setEditing({ ...editing, kind: null })}>Обычный</button>
+                      <button className={editing.kind === 'mistake' ? 'on neg' : ''} onClick={() => setEditing({ ...editing, kind: 'mistake' })}>Ошибка</button>
+                      <button className={editing.kind === 'emotion' ? 'on' : ''} onClick={() => setEditing({ ...editing, kind: 'emotion' })}>Эмоция</button>
+                    </div>
+                  )}
+                </div>
+                <button className="btn btn-sm btn-primary" onClick={() => call(() => api.put(`/api/${path}/${x.id}`, { ...editing, rules: editing.rules?.filter((v) => v.trim()) })).then(() => setEditing(null))}>OK</button>
               </>
             ) : (
               <>
                 {withColor && x.color && <i className="dot" style={{ background: x.color }} />}
                 <div style={{ flex: 1 }}>
-                  <div>{withColor ? `#${x.name}` : x.name}</div>
+                  <div>{withColor ? `#${x.name}` : x.name}{withKind && x.kind && <span className={`badge ${x.kind === 'mistake' ? 'badge-neg' : 'badge-warn'}`} style={{ marginLeft: 6 }}>{KIND_RU[x.kind]}</span>}</div>
                   {x.description && <div className="small muted">{x.description}</div>}
+                  {withRules && (x.rules ?? []).length > 0 && <div className="small muted">✓ {x.rules!.join(' · ')}</div>}
                 </div>
                 <span className="small muted">{x.usage}</span>
                 <button className="icon-btn" onClick={() => setEditing(x)} title="Изменить"><Pencil size={13} /></button>
@@ -104,6 +121,34 @@ function DictEditor({ path, title, withColor, withDescription }: { path: string;
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+function CommonRules() {
+  const s = useSettings()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [text, setText] = useState('')
+  useEffect(() => { if (s.data) setText((s.data.common_rules ?? []).join('\n')) }, [s.data])
+  const save = async () => {
+    try {
+      await api.put('/api/settings', { common_rules: text.split('\n').map((x) => x.trim()).filter(Boolean) })
+      qc.invalidateQueries()
+      toast('ok', 'Правила сохранены')
+    } catch (e) {
+      toast('error', (e as Error).message)
+    }
+  }
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Чек-лист входа</h3><span className="hint">общие правила — в каждой сделке; правила сетапа добавляются к ним (сетапы ниже, карандаш)</span></div>
+      <div className="row" style={{ alignItems: 'flex-start' }}>
+        <textarea className="grow" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="По одному правилу в строке" />
+        <button className="btn btn-primary" onClick={save}><Save size={15} /> Сохранить</button>
+      </div>
+      <p className="small muted" style={{ marginBottom: 0 }}>В форме сделки правила отмечаются галочками; все отмечены — «план соблюдён». В статистике видно, какие правила нарушаете чаще и сколько это стоит.
+        Теги можно пометить как «ошибка» или «эмоция» — тогда они попадут в «Цену ошибок».</p>
     </div>
   )
 }
@@ -193,9 +238,11 @@ export default function SettingsPage() {
       <div className="stack">
         <ThemeSection />
         <General />
+        <TInvestSettings />
+        <CommonRules />
         <div className="grid grid-3">
-          <DictEditor path="setups" title="Сетапы" withDescription />
-          <DictEditor path="tags" title="Теги" withColor />
+          <DictEditor path="setups" title="Сетапы" withDescription withRules />
+          <DictEditor path="tags" title="Теги" withColor withKind />
           <Instruments />
         </div>
         <div className="grid grid-3">

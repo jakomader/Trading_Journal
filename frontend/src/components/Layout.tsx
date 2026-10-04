@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen, BriefcaseBusiness, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileSpreadsheet, Goal, HandCoins,
   Landmark, LayoutDashboard, List, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal,
@@ -8,7 +8,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import OperationModal from './fin/OperationModal'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
-import { useAccounts, useApp, useCurrentAccount } from '../store'
+import { useAccounts, useApp, useCurrentAccount, useToast } from '../store'
 import { THEMES } from '../themes'
 import type { Currency, LimitsStatus } from '../types'
 
@@ -144,11 +144,33 @@ function ThemePicker() {
   )
 }
 
+/** Автоимпорт из T-Invest при открытии разделов трейдинга (сервер синхронизирует счёт не чаще раза в 5 минут). */
+function useAutoSync(active: boolean, path: string) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const last = useRef(0)
+  useEffect(() => {
+    if (!active || Date.now() - last.current < 60_000) return
+    last.current = Date.now()
+    api.post<{ changed: boolean; results: { name: string; ok: boolean; trades_new?: number; error?: string }[] }>('/api/tinvest/sync', { auto: true })
+      .then((r) => {
+        if (r.changed) {
+          qc.invalidateQueries()
+          const n = r.results.reduce((a, x) => a + (x.trades_new ?? 0), 0)
+          if (n) toast('ok', `T-Invest: новых сделок ${n}`)
+        }
+        r.results.filter((x) => !x.ok).forEach((x) => toast('warn', `T-Invest, ${x.name}: ${x.error}`))
+      })
+      .catch(() => {})
+  }, [active, path, qc, toast])
+}
+
 export default function Layout() {
   const nav = useNavigate()
   const loc = useLocation()
   const [addOp, setAddOp] = useState(false)
   const finance = isFinancePath(loc.pathname)
+  useAutoSync(!finance && !loc.pathname.startsWith('/settings'), loc.pathname)
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {

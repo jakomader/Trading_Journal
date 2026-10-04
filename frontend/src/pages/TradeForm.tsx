@@ -10,6 +10,8 @@ import MediaGallery, { uploadPending, type PendingItem } from '../components/Med
 import { Loading, Modal, MultiSelect, TagInput } from '../components/ui'
 import RichEditor from '../components/RichEditor'
 import { DIRECTION_RU, FX_SOURCE_RU, fmtDate, fmtDuration, money, num, pct, rMult, STATUS_RU, toLocalInput } from '../format'
+import { useLive } from '../live'
+import TradeChart from '../components/TradeChart'
 import { useAccounts, useApp, useAttrs, useCurrentAccount, useToast } from '../store'
 import type { Account, Currency, DictItem, Direction, Grade, Instrument, Note, Trade, TradeStatus } from '../types'
 
@@ -29,11 +31,13 @@ interface FormState {
   entry_price: string
   exit_price: string
   stop_loss: string
+  take_profit: string
   volume: string
   leverage: string
   pnl: string
   commission: string
   plan_followed: boolean | null
+  checklist: Record<string, boolean>
   comment: string
   tags: string[]
   note_ids: number[]
@@ -64,7 +68,7 @@ function emptyForm(acc: Account | null): FormState {
   return {
     account_id: acc?.id ?? null, instrument: null, direction: 'long', entry_at: toLocalInput(new Date()), exit_at: '',
     setup: '', grade: null, risk_pct: '', currency: acc?.base_currency ?? 'RUB', fx_rate_manual: '', entry_price: '',
-    exit_price: '', stop_loss: '', volume: '', leverage: '', pnl: '', commission: '', plan_followed: true, comment: '', tags: [], note_ids: [],
+    exit_price: '', stop_loss: '', take_profit: '', volume: '', leverage: '', pnl: '', commission: '', plan_followed: true, checklist: {}, comment: '', tags: [], note_ids: [],
     status: 'closed', result_mode: 'money', result_r: '', timeframe: '', style: '', executions: [], review_html: '',
   }
 }
@@ -74,8 +78,8 @@ function fromTrade(t: Trade): FormState {
     account_id: t.account_id, instrument: t.instrument, direction: t.direction, entry_at: toLocalInput(t.entry_at),
     exit_at: toLocalInput(t.exit_at), setup: t.setup ?? '', grade: t.grade, risk_pct: s(+(t.risk_pct * 100).toFixed(6)),
     currency: t.currency, fx_rate_manual: s(t.fx_rate_manual), entry_price: s(t.entry_price), exit_price: s(t.exit_price),
-    stop_loss: s(t.stop_loss), volume: s(t.volume), leverage: s(t.leverage), pnl: s(t.pnl), commission: s(t.commission || null),
-    plan_followed: t.plan_followed, comment: t.comment ?? '', tags: t.tags, note_ids: t.notes.map((x) => x.id),
+    stop_loss: s(t.stop_loss), take_profit: s(t.take_profit), volume: s(t.volume), leverage: s(t.leverage), pnl: s(t.pnl), commission: s(t.commission || null),
+    plan_followed: t.plan_followed, checklist: t.checklist ?? {}, comment: t.comment ?? '', tags: t.tags, note_ids: t.notes.map((x) => x.id),
     status: t.status, result_mode: t.result_r !== null ? 'r' : 'money', result_r: s(t.result_r),
     timeframe: t.timeframe ?? '', style: t.style ?? '', executions: t.executions, review_html: t.review_html ?? '',
   }
@@ -101,6 +105,8 @@ export default function TradeForm() {
   const setups = useQuery({ queryKey: ['setups'], queryFn: () => api.get<DictItem[]>('/api/setups') })
   const tags = useQuery({ queryKey: ['tags'], queryFn: () => api.get<DictItem[]>('/api/tags') })
   const notes = useQuery({ queryKey: ['notes', 'all'], queryFn: () => api.get<Note[]>('/api/notes') })
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<{ common_rules?: string[] }>('/api/settings') })
+  const live = useLive(trade.data?.status === 'open')
   const neighbors = useQuery({
     queryKey: ['neighbors', tradeId, accountId],
     queryFn: () => api.get<{ prev: number | null; next: number | null }>(`/api/trades/${tradeId}/neighbors`, { account_id: accountId ?? undefined }),
@@ -170,8 +176,20 @@ export default function TradeForm() {
   const riskBase = riskPct !== null ? depositBefore * (riskPct / 100) : null
   const riskCcy = riskBase !== null && rateToBase ? riskBase / rateToBase : null
   const entry = n(f.entry_price), stop = n(f.stop_loss), exit = n(f.exit_price), vol = n(f.volume)
-  const suggestedVolume = riskCcy !== null && entry !== null && stop !== null && entry !== stop ? riskCcy / Math.abs(entry - stop) : null
-  const pricePnl = entry !== null && exit !== null && vol !== null ? (exit - entry) * vol * (f.direction === 'long' ? 1 : -1) : null
+  const pv = f.instrument?.point_value ?? 1  // стоимость пункта цены (фьючерсы T-Invest), иначе 1
+  const suggestedVolume = riskCcy !== null && entry !== null && stop !== null && entry !== stop ? riskCcy / (Math.abs(entry - stop) * pv) : null
+  const pricePnl = entry !== null && exit !== null && vol !== null ? (exit - entry) * vol * pv * (f.direction === 'long' ? 1 : -1) : null
+
+  // Чек-лист входа: общие правила + правила выбранного сетапа
+  const setupRules = (setups.data ?? []).find((x) => x.name === f.setup.trim())?.rules ?? []
+  const rules = [...new Set([...(settings.data?.common_rules ?? []), ...setupRules])]
+  const checked = rules.filter((x) => f.checklist[x]).length
+  const toggleRule = (rule: string) => {
+    const next = { ...f.checklist, [rule]: !f.checklist[rule] }
+    set({ checklist: next, plan_followed: rules.every((x) => next[x]) })
+  }
+  const stopDist = entry !== null && stop !== null ? Math.abs(entry - stop) : null
+  const liveItem = tradeId !== null ? live.byTrade.get(tradeId) : undefined
   const rMode = f.result_mode === 'r'
   const resultR = n(f.result_r)
   const netPnl = rMode ? (resultR !== null && riskCcy !== null ? resultR * riskCcy : 0) : (n(f.pnl) ?? 0) - (n(f.commission) ?? 0)
@@ -205,6 +223,7 @@ export default function TradeForm() {
       fx_rate_manual: needsRate ? n(f.fx_rate_manual) : null, risk_pct: (riskPct ?? 0) / 100,
       entry_price: entry, exit_price: exit, stop_loss: stop, volume: vol, leverage: n(f.leverage), pnl: n(f.pnl) ?? 0, commission: n(f.commission) ?? 0,
       plan_followed: f.plan_followed, comment: f.comment || null, tags: f.tags, note_ids: f.note_ids,
+      take_profit: n(f.take_profit), checklist: rules.length ? Object.fromEntries(rules.map((x) => [x, Boolean(f.checklist[x])])) : null,
       status: f.status, result_r: rMode ? resultR : null, timeframe: f.timeframe || null, style: f.style || null,
       executions: f.executions, review_html: f.review_html,
     }
@@ -290,6 +309,10 @@ export default function TradeForm() {
       )}
       {!blocked && check.data?.violation && <div className="warn-box" style={{ marginBottom: 16 }}>⚠ {check.data.message}</div>}
       {errors.length > 0 && <div className="err-box" style={{ marginBottom: 16 }}>{errors.map((e) => <div key={e}>{e}</div>)}</div>}
+      {trade.data?.source === 'tinvest' && (
+        <div className="info-box" style={{ marginBottom: 16 }}>Сделка импортирована из T-Invest: время, цены, объём, P&L и комиссия обновляются при синхронизации.
+          Сетап, оценку, риск, стоп, тейк, теги, чек-лист и разбор заполняете вы — их синхронизация не трогает.</div>
+      )}
 
       <div className="split">
         <div className="stack">
@@ -390,6 +413,10 @@ export default function TradeForm() {
                 <input inputMode="decimal" value={f.stop_loss} onChange={(e) => set({ stop_loss: e.target.value })} />
               </div>
               <div className="field">
+                <label>Тейк-профит</label>
+                <input inputMode="decimal" value={f.take_profit} onChange={(e) => set({ take_profit: e.target.value })} />
+              </div>
+              <div className="field">
                 <label>Цена выхода</label>
                 <input inputMode="decimal" value={f.exit_price} onChange={(e) => set({ exit_price: e.target.value })} />
               </div>
@@ -436,6 +463,23 @@ export default function TradeForm() {
                 </div>
               </div>
               <div className="field span-4">
+                <label className="row" style={{ justifyContent: 'space-between' }}>
+                  <span>Чек-лист входа</span>
+                  {rules.length > 0 && <span className={checked === rules.length ? 'pos' : 'muted'}>{checked} из {rules.length}</span>}
+                </label>
+                {rules.length === 0 ? <span className="help">Правил нет — задайте общие правила и правила сетапов в «Настройках».</span> : (
+                  <div className="checklist">
+                    {rules.map((x) => (
+                      <label key={x} className={`check-item ${f.checklist[x] ? 'on' : ''}`}>
+                        <input type="checkbox" checked={Boolean(f.checklist[x])} onChange={() => toggleRule(x)} />
+                        <span>{x}</span>
+                        {setupRules.includes(x) && <span className="muted small">· {f.setup}</span>}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="field span-4">
                 <label>Модели входа</label>
                 <div className="row wrap">
                   {[...new Set([...(attrs.data?.execution ?? []).map((x) => x.name), ...f.executions])].map((name) => {
@@ -473,6 +517,7 @@ export default function TradeForm() {
               </div>
             </div>
           </div>
+          {trade.data && trade.data.instrument && <TradeChart trade={trade.data} />}
           <div className="card">
             <div className="card-head"><h3>Скриншоты</h3><span className="hint">вход, выход, старший ТФ…</span></div>
             <MediaGallery tradeId={tradeId} media={media} pending={pending} setPending={setPending}
@@ -499,7 +544,19 @@ export default function TradeForm() {
               {f.currency !== base && <><span>Чистый P&L ({base})</span><span className={netPnl >= 0 ? 'pos' : 'neg'}>{money(netPnl * rateToBase, base)}</span></>}
               <span>R (предварительно)</span><span className={(previewR ?? 0) >= 0 ? 'pos' : 'neg'}>{rMult(previewR)}</span>
               <span>Длительность</span><span>{fmtDuration(duration)}</span>
+              {trade.data?.mae != null && trade.data.mfe != null && <>
+                <span title="Максимальное движение цены против позиции за время сделки">MAE (против)</span>
+                <span className="neg">{num(trade.data.mae)}{stopDist ? ` · ${num(trade.data.mae / stopDist, 2)}R` : ''}</span>
+                <span title="Максимальное движение цены в вашу сторону за время сделки">MFE (в вашу сторону)</span>
+                <span className="pos">{num(trade.data.mfe)}{stopDist ? ` · ${num(trade.data.mfe / stopDist, 2)}R` : ''}</span>
+              </>}
+              {liveItem?.price != null && <>
+                <span>Текущая цена</span><span title={liveItem.source ?? ''}>{num(liveItem.price)}</span>
+                <span>Нереализованный P&L</span>
+                <span className={(liveItem.unrealized ?? 0) >= 0 ? 'pos' : 'neg'}>{money(liveItem.unrealized ?? 0, f.currency, { sign: true })}{liveItem.r != null ? ` · ${rMult(liveItem.r)}` : ''}</span>
+              </>}
             </div>
+            {liveItem?.price != null && <div className="small muted" style={{ marginTop: 6 }}>{liveItem.source} · обновляется раз в 40 секунд</div>}
             {f.status !== 'closed' && <div className="small muted" style={{ marginTop: 8 }}>{f.status === 'open' ? 'Открытая позиция не входит в баланс и статистику, пока не закрыта.' : 'Пропущенный сетап: в P&L не идёт, учитывается упущенный R.'}</div>}
             {trade.data && (trade.data.parent_id || trade.data.copies.length > 0) && (
               <div className="small" style={{ marginTop: 8 }}>
@@ -540,7 +597,7 @@ export default function TradeForm() {
             <div><kbd>⌘/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> — сохранить и новая</div>
             <div><kbd>Ctrl</kbd>+<kbd>V</kbd> — вставить скриншот</div>
             <div><kbd>Esc</kbd> — назад</div>
-            {trade.data && <div style={{ marginTop: 6 }}>Источник: {trade.data.source === 'excel' ? 'импорт Excel' : trade.data.source === 'csv' ? 'импорт CSV' : 'вручную'} · вход {fmtDate(trade.data.entry_at)}</div>}
+            {trade.data && <div style={{ marginTop: 6 }}>Источник: {trade.data.source === 'excel' ? 'импорт Excel' : trade.data.source === 'csv' ? 'импорт CSV' : trade.data.source === 'tinvest' ? 'T-Invest API' : 'вручную'} · вход {fmtDate(trade.data.entry_at)}</div>}
           </div>
         </div>
       </div>
