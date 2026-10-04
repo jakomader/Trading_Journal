@@ -123,7 +123,7 @@ def sheet_operations(d: Data, wb) -> int:
 
 
 def _goal_cols(p: dict) -> list:
-    return [p.get("goal"), p.get("goal_capital"), p.get("goal_progress"), ex.GOAL_RU.get(p.get("goal_status"))]
+    return [p.get("goal"), p.get("goal_capital"), p.get("goal_progress_book"), ex.GOAL_RU.get(p.get("goal_status_book"))]
 
 
 def sheet_week(d: Data, wb) -> int:
@@ -269,22 +269,22 @@ def sheet_goals(d: Data, wb, n_weeks: int) -> None:
 
     y = last("year")
     if y:
-        prog = y.get("goal_progress") or 0.0
+        prog = y.get("goal_progress_book") or 0.0
         ws["B13"] = y["start"].year
         ws["B14"], ws["B15"], ws["B16"] = y["start_capital"], y.get("goal_capital"), y["end_capital"]
         ws["B17"] = max((y.get("goal_capital") or 0) - y["end_capital"], 0)
-        ws["B18"], ws["B19"] = prog, ex.GOAL_RU.get(y.get("goal_status"), "—")
+        ws["B18"], ws["B19"] = prog, ex.GOAL_RU.get(y.get("goal_status_book"), "—")
         ws["O13"], ws["O14"] = min(prog, 1), max(1 - prog, 0)
     qr = last("quarter")
     if qr:
         ws["B22"], ws["B23"], ws["B24"] = qr["label"], qr["start_capital"], qr.get("goal_capital")
-        ws["B25"], ws["B26"], ws["B27"] = qr["end_capital"], qr.get("goal_progress"), ex.GOAL_RU.get(qr.get("goal_status"), "—")
+        ws["B25"], ws["B26"], ws["B27"] = qr["end_capital"], qr.get("goal_progress_book"), ex.GOAL_RU.get(qr.get("goal_status_book"), "—")
     w = last("week")
     if w:
         ws["B30"], ws["B31"], ws["B32"] = w["label"], w["result"], w.get("goal")
-        ws["B33"], ws["B34"] = w.get("goal_progress"), ex.GOAL_RU.get(w.get("goal_status"), "—")
+        ws["B33"], ws["B34"] = w.get("goal_progress_book"), ex.GOAL_RU.get(w.get("goal_status_book"), "—")
     weeks = d.tables["week"]
-    ws["B37"] = (sum(1 for x in weeks if x.get("goal_status") == calc.GOAL_ABOVE) / len(weeks)) if weeks else 0
+    ws["B37"] = (sum(1 for x in weeks if x.get("goal_status_book") == calc.GOAL_ABOVE) / len(weeks)) if weeks else 0
     ws["B38"] = (sum(x["result"] for x in weeks) / len(weeks)) if weeks else 0
     m = last("month")
     if m:
@@ -294,8 +294,8 @@ def sheet_goals(d: Data, wb, n_weeks: int) -> None:
             ("Капитал на начало месяца, ₽", m["start_capital"], RUB),
             ("Целевой капитал на конец месяца, ₽", m.get("goal_capital"), RUB),
             ("Факт. капитал сейчас, ₽", m["end_capital"], RUB),
-            ("Выполнение месячной цели, %", m.get("goal_progress"), ex.PCT),
-            ("Статус", ex.GOAL_RU.get(m.get("goal_status"), "—"), None),
+            ("Выполнение месячной цели, %", m.get("goal_progress_book"), ex.PCT),
+            ("Статус", ex.GOAL_RU.get(m.get("goal_status_book"), "—"), None),
         ], 21, 23)
     for ch in ws._charts:
         t = _chart_title(ch) or ""

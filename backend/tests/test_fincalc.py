@@ -62,8 +62,8 @@ def test_week_sheet(excel, book):
         assert p["end_capital"] == approx(r[9])
         assert p["return"] == approx(r[10])
         assert p["goal"] == r[11] and p["goal_capital"] == approx(r[12])
-        assert p["goal_progress"] == approx(r[13])
-        assert {"above": "✓ Выше цели", "near": "≈ Около цели", "below": "↓ Ниже цели"}[p["goal_status"]] == r[14]
+        assert p["goal_progress_book"] == approx(r[13])
+        assert {"above": "✓ Выше цели", "near": "≈ Около цели", "below": "↓ Ниже цели"}[p["goal_status_book"]] == r[14]
 
 
 @pytest.mark.parametrize("sheet,kind,start_col,goal_col", [("Квартал", "quarter", 2, 16), ("Год", "year", None, 16)])
@@ -85,7 +85,7 @@ def test_quarter_and_year_sheets(excel, book, sheet, kind, start_col, goal_col):
         assert p["return"] == approx(r[14])
         assert p["savings_rate"] == approx(r[15])
         assert p["goal_capital"] == approx(r[17])
-        assert p["goal_progress"] == approx(r[18])
+        assert p["goal_progress_book"] == approx(r[18])
         assert p["other_change"] == approx(0)
 
 
@@ -170,4 +170,4 @@ def test_wallet_opened_mid_period_is_not_savings():
     b = fc.Book(wallets=[fc.WalletIn(1, "Карта", "RUB", 20_807, date(2026, 10, 4))], ops=[])
     p = fc.period_row(b, rub, "week", date(2026, 10, 4), 4_000)
     assert p["opening"] == 20_807 and p["start_capital"] == 20_807 and p["other_change"] == 0
-    assert p["result"] == 0 and p["goal_status"] == "below"
+    assert p["result"] == 0 and p["goal_status"] == "below" and p["goal_progress"] == 0  # ничего не отложено — 0%

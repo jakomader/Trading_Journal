@@ -96,7 +96,7 @@ export default function Periods() {
                         <td className={`r num ${r.return >= 0 ? 'pos' : 'neg'}`}>{pct(r.return, 2, true)}</td>
                         <td className="r num">{r.income_total ? pct(r.savings_rate, 0) : '—'}</td>
                         <td className="r"><GoalInput row={r} onSave={(v) => saveGoal(r, v)} /></td>
-                        <td className="r num" title={`Целевой капитал ${money(r.goal_capital)}`}>{pct(r.goal_progress, 1)}</td>
+                        <td className={`r num ${(r.goal_progress ?? 0) < 0 ? 'neg' : ''}`} title={`Отложено ${money(r.result, 'RUB', { int: true })} из ${money(r.goal, 'RUB', { int: true })}`}>{pct(r.goal_progress, 1)}</td>
                         <td>{statusBadge(r.goal_status)}</td>
                       </tr>
                       {open === r.start && (
@@ -117,8 +117,9 @@ export default function Periods() {
               </table>
             </div>
           </div>
-          <p className="small muted">Цель периода — целевые сбережения. Жирная синяя цель — своя для этого периода, остальные — по умолчанию.
-            Выполнение = капитал на конец / (капитал на начало + цель), как в книге «Личные финансы».</p>
+          <p className="small muted">Цель периода — сколько отложить за период. Выделенная цель — своя для этого периода, остальные — по умолчанию.
+            Выполнение = итог периода (доходы − расходы + трейдинг) / цель: ничего не отложили — 0%, отложили больше цели — больше 100%.
+            «Около цели» — от 90%. Новые кошельки, курсовая переоценка и прочие изменения капитала на выполнение не влияют.</p>
         </div>
       )}
     </>

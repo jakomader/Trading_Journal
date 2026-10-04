@@ -379,9 +379,12 @@ def period_row(book: Book, rate: RateFn, kind: str, day: date, target: float | N
         "goal": target, "goal_custom": custom,
     }
     if target is not None:
+        # выполнение цели — сколько отложено за период: итог (доходы − расходы + трейдинг) / цель
+        item.update(goal_progress=result / target if target else 0.0, goal_status=goal_state(result, target))
+        # формула книги «Личные финансы» (капитал на конец / (капитал на начало + цель)) — для Excel-экспорта
         goal_cap = start_cap + target
-        item.update(goal_capital=goal_cap, goal_progress=end_cap / goal_cap if goal_cap else 0.0,
-                    goal_status=goal_state(end_cap, goal_cap))
+        item.update(goal_capital=goal_cap, goal_progress_book=end_cap / goal_cap if goal_cap else 0.0,
+                    goal_status_book=goal_state(end_cap, goal_cap))
     return item
 
 

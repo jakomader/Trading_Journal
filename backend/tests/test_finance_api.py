@@ -171,7 +171,9 @@ def test_periods_and_goals(client):
     p = client.get("/api/fin/periods/month").json()
     jan = next(r for r in p["items"] if r["start"] == "2026-01-01")
     assert jan["start_capital"] == 100_000 and jan["end_capital"] == 120_000
-    assert jan["goal"] == 25_000 and jan["goal_custom"] and jan["goal_status"] == "near"
+    assert jan["goal"] == 25_000 and jan["goal_custom"]
+    assert jan["goal_progress"] == 0.8 and jan["goal_status"] == "below"  # отложено 20 000 из 25 000
+    assert jan["goal_status_book"] == "near"  # формула книги: 120 000 / 125 000
     feb = next(r for r in p["items"] if r["start"] == "2026-02-01")
     assert feb["goal"] == 17_000 and not feb["goal_custom"]
     series = client.get("/api/fin/capital", params={"kind": "month"}).json()
