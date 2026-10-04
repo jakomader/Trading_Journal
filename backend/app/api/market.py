@@ -110,8 +110,10 @@ def trade_candles(trade_id: int, interval: str | None = None, session: Session =
         raise HTTPException(422, "У сделки нет инструмента")
     src = market.source_for(session, t.instrument)
     if src is None:
-        return {"source": None, "candles": [], "message": f"Нет источника котировок для {t.instrument.symbol}: "
-                "графики строятся по инструментам Мосбиржи (ISS) и T-Invest (нужен токен)"}
+        msg = (f"Котировки {t.instrument.symbol} (СПБ биржа) есть только в T-Invest — подключите токен в «Настройках» → «T-Invest API»"
+               if market.tinvest_only(t.instrument) and not tinvest.get_token(session)
+               else f"Нет источника котировок для {t.instrument.symbol}: графики строятся по инструментам Мосбиржи и T-Invest (нужен токен)")
+        return {"source": None, "candles": [], "message": msg}
     iv, start, end = market.chart_window(src, t.entry_at, t.exit_at)
     if interval in market.intervals_for(src):
         iv = interval

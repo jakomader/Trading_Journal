@@ -315,6 +315,12 @@ def build_round_trips(fills: Iterable[Fill]) -> list[RoundTrip]:
 # ---------------------------------------------------------------------------
 
 
+def exchange_for(class_code: str | None) -> str:
+    """Биржа по классу инструмента T-Invest: SPB… — СПБ биржа (кроме SPBFUT/SPBOPT — это срочный рынок Мосбиржи)."""
+    c = (class_code or "").upper()
+    return "SPB" if c.startswith("SPB") and c not in ("SPBFUT", "SPBOPT") else "MOEX"
+
+
 def instrument_for(session: Session, api: Client, uid: str, cache: dict) -> Instrument:
     """Инструмент журнала по UID T-Invest: найти привязанный или по тикеру Мосбиржи, иначе создать."""
     if uid in cache:
@@ -324,10 +330,11 @@ def instrument_for(session: Session, api: Client, uid: str, cache: dict) -> Inst
         info = api.instrument(uid)
         ticker = (g(info, "ticker") or uid).upper()
         kind = g(info, "instrument_type") or ""
-        inst = session.scalar(select(Instrument).where(Instrument.symbol == ticker,
-                                                       Instrument.exchange.in_(("MOEX", "RUS", None))))
+        exch = exchange_for(g(info, "class_code"))
+        names = ("MOEX", "RUS") if exch == "MOEX" else ("SPB", "SPBX", "SPBXM")
+        inst = session.scalar(select(Instrument).where(Instrument.symbol == ticker, Instrument.exchange.in_(names)))
         if inst is None:
-            inst = Instrument(symbol=ticker, exchange="MOEX", source="tinvest")
+            inst = Instrument(symbol=ticker, exchange=exch, source="tinvest")
             session.add(inst)
         inst.tinvest_uid = uid
         inst.figi = g(info, "figi")
@@ -343,6 +350,8 @@ def instrument_for(session: Session, api: Client, uid: str, cache: dict) -> Inst
             if step and step_value:
                 inst.point_value = step_value / step
         session.flush()
+    elif inst.source == "tinvest" and inst.class_code and inst.exchange != exchange_for(inst.class_code):
+        inst.exchange = exchange_for(inst.class_code)  # раньше всё помечалось MOEX — поправить
     cache[uid] = inst
     return inst
 

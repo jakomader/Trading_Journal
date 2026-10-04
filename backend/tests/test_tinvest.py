@@ -205,3 +205,12 @@ def test_discipline_stats(client):
     ex = d["excursions"]
     assert ex["with_stop"] == 4 and ex["win_mae_r"] == 0.5 and ex["win_mfe_r"] == 1.5
     assert ex["capture"] == pytest.approx(10 / 15)
+
+
+def test_exchange_by_class_code():
+    from app.models import Instrument
+    assert tinvest.exchange_for("SPBDMFUT") == "SPB" and tinvest.exchange_for("SPBXM") == "SPB"
+    assert tinvest.exchange_for("SPBFUT") == "MOEX" and tinvest.exchange_for("TQBR") == "MOEX"
+    perp = Instrument(symbol="NBISPERPA", exchange="MOEX", class_code="SPBDMFUT", tinvest_uid="u")
+    assert not market.is_moex(perp) and market.tinvest_only(perp)  # вечный фьючерс СПБ — не искать на Мосбирже
+    assert market.is_moex(Instrument(symbol="SBER", exchange="MOEX", class_code="TQBR"))

@@ -67,7 +67,14 @@ def aware(dt: datetime) -> datetime:
 
 
 def is_moex(inst: Instrument) -> bool:
-    return (inst.exchange or "").upper() in MOEX_EXCHANGES or bool(inst.class_code)
+    if inst.class_code:  # инструмент из T-Invest: биржа — по классу (СПБ биржи нет в ISS Мосбиржи)
+        return tinvest.exchange_for(inst.class_code) == "MOEX"
+    return (inst.exchange or "").upper() in MOEX_EXCHANGES
+
+
+def tinvest_only(inst: Instrument) -> bool:
+    """Котировки есть только в T-Invest: инструменты СПБ биржи (вечные фьючерсы, иностранные акции)."""
+    return not is_moex(inst) and (bool(inst.tinvest_uid) or (inst.exchange or "").upper().startswith("SPB"))
 
 
 def _link_tinvest(session: Session, api: tinvest.Client, inst: Instrument) -> None:
@@ -96,7 +103,7 @@ def _link_tinvest(session: Session, api: tinvest.Client, inst: Instrument) -> No
 
 def source_for(session: Session, inst: Instrument, api: tinvest.Client | None = None) -> Source | None:
     if tinvest.get_token(session):
-        if not inst.tinvest_uid and is_moex(inst):
+        if not inst.tinvest_uid and (is_moex(inst) or tinvest_only(inst)):
             try:
                 own = api is None
                 api = api or tinvest.client(session)
