@@ -18,10 +18,10 @@ def mv(v: float, ccy: str = "rub") -> dict:
     return {"currency": ccy, "units": str(units), "nano": int(round((v - units) * 1e9))}
 
 
-def op(id_, kind, at, uid=None, qty=0, price=0.0, payment=0.0, parent=None):
-    item = {"id": id_, "type": kind, "date": at, "state": "OPERATION_STATE_EXECUTED", "payment": mv(payment)}
+def op(id_, kind, at, uid=None, qty=0, price=0.0, payment=0.0, parent=None, ccy="rub"):
+    item = {"id": id_, "type": kind, "date": at, "state": "OPERATION_STATE_EXECUTED", "payment": mv(payment, ccy)}
     if uid:
-        item.update(instrumentUid=uid, quantity=str(qty), quantityDone=str(qty), price=mv(price))
+        item.update(instrumentUid=uid, quantity=str(qty), quantityDone=str(qty), price=mv(price, ccy))
     if parent:
         item["parentOperationId"] = parent
     return item
@@ -42,6 +42,9 @@ OPS = [
     op("o6", BUY, "2026-10-01T11:00:00Z", "u-sber", 4, 335, -1340),
     # фьючерс: цена в пунктах, стоимость пункта 13 ₽ (шаг 10 пунктов = 130 ₽), в деньгах платежа нет
     op("s1", BUY, "2026-10-02T07:00:00Z", "u-si", 2, 100000, 0), op("s2", SELL, "2026-10-02T08:00:00Z", "u-si", 2, 100500, 0),
+    # вечный фьючерс СПБ: цена и сумма в долларах (59 × 1,5388 × 10 XRP), в справочнике шаг 0,0001 стоит 0,084 ₽
+    op("x1", SELL, "2026-10-02T10:53:38Z", "u-xrp", 59, 1.5388, 907.89, ccy="usd"),
+    op("x2", BUY, "2026-10-02T16:18:56Z", "u-xrp", 59, 1.5093, -890.49, ccy="usd"),
     # пополнения: одно новое, второе уже внесено вручную
     op("c1", "OPERATION_TYPE_INPUT", "2026-10-01T06:00:00Z", payment=50000),
     op("c2", "OPERATION_TYPE_INPUT", "2026-10-02T06:00:00Z", payment=10000),
@@ -51,6 +54,7 @@ INSTRUMENTS = {
                "currency": "rub", "instrumentType": "share", "name": "Сбер Банк"},
     "u-gazp": {"uid": "u-gazp", "ticker": "GAZP", "classCode": "TQBR", "lot": 10, "currency": "rub", "instrumentType": "share"},
     "u-si": {"uid": "u-si", "ticker": "RIZ6", "classCode": "SPBFUT", "lot": 1, "currency": "rub", "instrumentType": "futures"},
+    "u-xrp": {"uid": "u-xrp", "ticker": "XRPUSDperpA", "classCode": "SPBDMFUT", "lot": 1, "currency": "rub", "instrumentType": "futures"},
 }
 
 
@@ -69,6 +73,9 @@ def fake_api(ops=OPS, calls=None):
         if method == "InstrumentsService/GetInstrumentBy":
             return httpx.Response(200, json={"instrument": INSTRUMENTS[body["id"]]})
         if method == "InstrumentsService/FutureBy":
+            if body["id"] == "u-xrp":
+                return httpx.Response(200, json={"instrument": {"minPriceIncrement": {"units": "0", "nano": 100000},
+                                                                "minPriceIncrementAmount": {"units": "0", "nano": 84000000}}})
             return httpx.Response(200, json={"instrument": {"minPriceIncrement": {"units": "10", "nano": 0},
                                                             "minPriceIncrementAmount": {"units": "130", "nano": 0}}})
         if method == "MarketDataService/GetCandles":
@@ -126,16 +133,19 @@ def test_sync_account(client, api):
     r = client.post("/api/tinvest/sync", json={"account_id": acc["id"]})
     assert r.status_code == 200, r.text
     res = r.json()["results"][0]
-    assert (res["trades_new"], res["trades_updated"], res["open"], res["cash_new"]) == (2, 1, 1, 1)
+    assert (res["trades_new"], res["trades_updated"], res["open"], res["cash_new"]) == (3, 1, 1, 1)
 
     items = {(t["instrument"]["symbol"], t["direction"]): t for t in client.get("/api/trades", params={"account_id": acc["id"]}).json()["items"]}
-    assert len(items) == 3  # ручная сделка SBER связана с импортом, а не задублирована
+    assert len(items) == 4  # ручная сделка SBER связана с импортом, а не задублирована
     long_ = items[("SBER", "long")]
     assert long_["id"] == manual["id"] and long_["setup"] == "Пробой" and long_["tags"] == ["тренд"]
     assert long_["pnl"] == 350 and long_["commission"] == pytest.approx(6.28)
     assert long_["entry_price"] == 305 and long_["exit_price"] == 322.5 and long_["volume"] == 20
     assert long_["entry_at"] == tinvest.to_local(datetime(2026, 10, 1, 7, 0, tzinfo=UTC)).isoformat()
     assert items[("SBER", "short")]["status"] == "open" and items[("SBER", "short")]["volume"] == 10
+    xrp = items[("XRPUSDPERPA", "short")]  # результат в долларах, как у брокера: (1,5388 − 1,5093) × 59 × 10
+    assert xrp["currency"] == "USD" and xrp["pnl"] == pytest.approx(17.405, abs=0.006)
+    assert xrp["instrument"]["point_value"] == pytest.approx(10)
     fut = items[("RIZ6", "long")]
     assert fut["pnl"] == pytest.approx(500 * 2 * 13) and fut["source"] == "tinvest"
     assert fut["instrument"]["point_value"] == 13
@@ -145,7 +155,7 @@ def test_sync_account(client, api):
 
     # повторная синхронизация: ничего нового, поля журнала не тронуты
     res2 = client.post("/api/tinvest/sync", json={"account_id": acc["id"]}).json()["results"][0]
-    assert (res2["trades_new"], res2["trades_updated"], res2["cash_new"]) == (0, 3, 0)
+    assert (res2["trades_new"], res2["trades_updated"], res2["cash_new"]) == (0, 4, 0)
     again = client.get(f"/api/trades/{manual['id']}").json()
     assert again["setup"] == "Пробой" and again["pnl"] == 350
 

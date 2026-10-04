@@ -337,7 +337,7 @@ def instrument_for(session: Session, api: Client, uid: str, cache: dict) -> Inst
         inst.type = inst.type or INSTRUMENT_TYPES.get(kind, kind or None)
         inst.currency = inst.currency or (g(info, "currency") or "").upper() or None
         inst.point_value = 1.0
-        if kind == "futures":
+        if kind == "futures":  # стоимость шага цены в справочнике — в рублях; уточняется суммами операций
             fut = api.future(uid)
             step, step_value = num(g(fut, "min_price_increment")), num(g(fut, "min_price_increment_amount"))
             if step and step_value:
@@ -391,13 +391,25 @@ def _fills(session: Session, api: Client, ops: list[dict], inst_cache: dict) -> 
             continue
         inst = instrument_for(session, api, uid, inst_cache)
         at = ts(g(op, "date"))
-        payment = abs(num(g(op, "payment")) or 0.0)
-        if inst.type == "futures":
-            price = _futures_price(api, inst, price, at, memo)
-            value = price * (inst.point_value or 1.0)
+        pay_mv = g(op, "payment") or {}
+        payment = abs(num(pay_mv) or 0.0)
+        if payment:
+            # сумма операции — в её валюте (у вечных фьючерсов СПБ — в долларах: кол-во × цена × размер контракта),
+            # отсюда и деньги за 1 шт., и стоимость пункта цены в валюте сделки
+            ccy = (pay_mv.get("currency") or price_mv.get("currency") or "rub").lower()
+            pv = float(f"{payment / (qty * price):.4g}")  # размер контракта: 907,89 / (59 × 1,5388) = 9,99997 → 10
+            if inst.type == "futures":
+                inst.point_value = pv
+                value = price * pv  # как считает брокер: по ценам, без округления сумм до центов
+            else:
+                value = payment / qty
+                if inst.point_value is None:
+                    inst.point_value = pv
         else:
-            value = payment / qty if payment else price * (inst.point_value or 1.0)
-        ccy = (price_mv.get("currency") or g(g(op, "payment"), "currency") or "rub").lower()
+            # без суммы (фьючерсы срочного рынка): цена в пунктах × стоимость пункта из справочника, она в рублях
+            price = _futures_price(api, inst, price, at, memo) if inst.type == "futures" else price
+            value = price * (inst.point_value or 1.0)
+            ccy = "rub" if inst.type == "futures" else (price_mv.get("currency") or "rub").lower()
         fee = fees.get(g(op, "id"), abs(num(g(op, "commission")) or 0.0))
         fills.append(Fill(g(op, "id"), at, uid, sign * qty, price, value, fee, ccy))
     return fills, skipped
