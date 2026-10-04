@@ -22,6 +22,13 @@ def migrate() -> None:
     cfg = Config(str(ROOT / "backend" / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "backend" / "alembic"))
     command.upgrade(cfg, "head")
+    # удалённое миграциями не должно оставаться в журнале записи SQLite
+    if config.DB_PATH.exists():
+        import sqlite3
+
+        con = sqlite3.connect(config.DB_PATH)
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        con.close()
 
 
 def seed(path: Path | None = None) -> None:
