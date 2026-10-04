@@ -45,7 +45,7 @@ export default function Trades() {
   const toast = useToast()
   const [sort, setSort] = useState({ by: 'date', order: 'desc' })
   const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [focus, setFocus] = useState(0)
+  const [focus, setFocus] = useState(-1)  // −1 — строка не выбрана, пока не нажаты ↑↓ / j k
   const [lb, setLb] = useState<{ item: number; image: number } | null>(null)
   const [shareCard, setShareCard] = useState<Trade | null>(null)
   const [view, setView] = useState<'table' | 'gallery' | 'calendar'>(() => {
@@ -71,6 +71,7 @@ export default function Trades() {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || lb) return
       if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); setFocus((f) => Math.min(f + 1, items.length - 1)) }
       if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); setFocus((f) => Math.max(f - 1, 0)) }
+      if (e.key === 'Escape') setFocus(-1)
       if (e.key === 'Enter' && items[focus]) nav(`/trades/${items[focus].id}`)
       if (e.key === ' ' && items[focus]?.media.some((m) => m.url)) { e.preventDefault(); setLb({ item: focus, image: 0 }) }
     }
