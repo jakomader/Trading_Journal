@@ -21,6 +21,7 @@ def make_engine(url: str | None = None) -> Engine:
     def _pragmas(dbapi_conn, _):  # noqa: ANN001
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
+        cur.execute("PRAGMA secure_delete=ON")  # удалённые сделки затираются в файле, а не остаются «следами»
         cur.execute("PRAGMA journal_mode=WAL")
         cur.close()
 
