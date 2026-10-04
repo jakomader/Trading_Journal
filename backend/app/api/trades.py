@@ -1,15 +1,19 @@
 """Сделки: список, карточка, создание с проверкой лимитов, соседние сделки."""
 from __future__ import annotations
 
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from .. import calc
-from ..models import Trade
+from sqlalchemy import func, select
+
+from .. import config
+from ..models import DeletedImport, Media, Note, Trade
 from ..schemas import CopyIn, TradeIn
-from ..services import media as media_svc, trades as trades_svc
+from ..services import backup as backup_svc, media as media_svc, trades as trades_svc
 from .deps import Scope, SessionDep, ledger_for, scope
 
 router = APIRouter(prefix="/api/trades", tags=["Сделки"])
@@ -161,12 +165,41 @@ def copy_trade(trade_id: int, data: CopyIn, session: Session = SessionDep):
     return {"created": created}
 
 
-@router.delete("/{trade_id}", status_code=204)
+def _review_images(session: Session, t: Trade) -> list[Media]:
+    """Картинки, вставленные в разбор сделки: хранятся без владельца — удалить, если больше нигде не используются."""
+    out = []
+    for rel in set(re.findall(r"/media/([^\"'\s)?#]+)", t.review_html or "")):
+        m = session.scalar(select(Media).where(Media.file_path == rel, Media.trade_id.is_(None), Media.note_id.is_(None)))
+        if m is None:
+            continue
+        like = f"%/media/{rel}%"
+        used = session.scalar(select(func.count(Trade.id)).where(Trade.id != t.id, Trade.review_html.like(like))) \
+            or session.scalar(select(func.count(Note.id)).where(Note.content_html.like(like)))
+        if not used:
+            out.append(m)
+    return out
+
+
+@router.delete("/{trade_id}")
 def delete_trade(trade_id: int, session: Session = SessionDep):
+    """Удаление без следов: скриншоты и картинки разбора — с диска, импортированная сделка не вернётся при синхронизации,
+    старые версии записей вычищаются из журнала SQLite (удалённое и так затирается — secure_delete)."""
     t = session.get(Trade, trade_id)
     if t is None:
         raise HTTPException(404, "Сделка не найдена")
+    created = t.created_at
     for m in list(t.media):
         media_svc.delete_files(m)
+    for m in _review_images(session, t):
+        media_svc.delete_files(m)
+        session.delete(m)
+    if t.import_hash and t.import_hash.startswith("ti:"):
+        session.merge(DeletedImport(hash=t.import_hash))
     session.delete(t)
     session.commit()
+    with session.get_bind().connect() as c:
+        c.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    # резервные копии, сделанные после появления сделки, её содержат
+    since = created.replace(tzinfo=timezone.utc).timestamp() if created else 0
+    backups = sum(1 for b in backup_svc.list_backups() if (config.BACKUP_DIR / b["name"]).stat().st_mtime >= since)
+    return {"deleted": trade_id, "backups": backups}

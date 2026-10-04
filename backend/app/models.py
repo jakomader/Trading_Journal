@@ -230,6 +230,15 @@ class Trade(Base):
     notes: Mapped[list["Note"]] = relationship(secondary=note_trades, back_populates="trades", lazy="selectin")
 
 
+class DeletedImport(Base):
+    """Удалённая пользователем импортированная сделка: только хэш ключа импорта (без данных сделки),
+    чтобы синхронизация с брокером не создала её снова."""
+
+    __tablename__ = "deleted_imports"
+    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    deleted_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
+
+
 class Media(Base):
     __tablename__ = "media"
     id: Mapped[int] = mapped_column(primary_key=True)

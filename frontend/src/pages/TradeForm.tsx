@@ -249,10 +249,12 @@ export default function TradeForm() {
   }
 
   const remove = async () => {
-    if (!tradeId || !confirm('Удалить сделку вместе со скриншотами?')) return
-    await api.del(`/api/trades/${tradeId}`)
+    const fromApi = trade.data?.source === 'tinvest'
+    if (!tradeId || !confirm(`Удалить сделку без возможности восстановления? Скриншоты и картинки разбора удалятся с диска.${fromApi ? ' Сделка из T-Invest не будет импортирована снова.' : ''}`)) return
+    const r = await api.del<{ backups: number }>(`/api/trades/${tradeId}`)
     qc.invalidateQueries()
     toast('ok', 'Сделка удалена')
+    if (r?.backups) toast('warn', `Она осталась в резервных копиях (${r.backups}) — удалите их в «Импорт и экспорт», если нужно`)
     nav('/trades')
   }
 

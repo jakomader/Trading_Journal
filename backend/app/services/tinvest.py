@@ -18,7 +18,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Account, CashFlow, Instrument, Trade
+from ..models import Account, CashFlow, DeletedImport, Instrument, Trade
 from . import settings as settings_svc
 from . import trades as trades_svc
 
@@ -498,8 +498,9 @@ def sync_account(session: Session, acc: Account, api: Client | None = None, now:
         fills, skipped = _fills(session, api, ops, inst_cache)
         default_rate = float(settings_svc.get_all(session)["default_usd_rate"])
         counts = {"new": 0, "updated": 0, "open": 0, "skip": 0}
+        deleted = set(session.scalars(select(DeletedImport.hash)))
         for rt in build_round_trips(fills):
-            if to_local(rt.entry_at).date() < since:
+            if to_local(rt.entry_at).date() < since or rt.key in deleted:  # удалённые вами сделки не возвращаются
                 continue
             if rt.currency not in CURRENCIES:
                 skipped.append(f"{inst_cache[rt.uid].symbol}: валюта {rt.currency.upper()} не поддерживается журналом")

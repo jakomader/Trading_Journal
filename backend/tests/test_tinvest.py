@@ -214,3 +214,43 @@ def test_exchange_by_class_code():
     perp = Instrument(symbol="NBISPERPA", exchange="MOEX", class_code="SPBDMFUT", tinvest_uid="u")
     assert not market.is_moex(perp) and market.tinvest_only(perp)  # вечный фьючерс СПБ — не искать на Мосбирже
     assert market.is_moex(Instrument(symbol="SBER", exchange="MOEX", class_code="TQBR"))
+
+
+def test_deleted_trade_is_gone(client, api, tmp_path):
+    import io
+    from PIL import Image
+    from app import config
+    acc = make_account(client)
+    client.put(f"/api/accounts/{acc['id']}", json={"name": acc["name"], "initial_deposit": 100000,
+                                                 "tinvest_account_id": "2000", "api_enabled": True, "sync_from": "2026-10-01"})
+    client.post("/api/tinvest/sync", json={"account_id": acc["id"]})
+    trades = client.get("/api/trades", params={"account_id": acc["id"]}).json()["items"]
+    victim = next(t for t in trades if t["instrument"]["symbol"] == "RIZ6")
+
+    # картинка, вставленная в разбор (хранится без владельца), и бэкап, сделанный после появления сделки
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buf, "PNG")
+    up = client.post("/api/media/upload", files={"files": ("shot.png", buf.getvalue(), "image/png")}).json()[0]
+    full = client.get(f"/api/trades/{victim['id']}").json()
+    body = {k: full[k] for k in ("account_id", "entry_at", "exit_at", "direction", "currency", "risk_pct", "pnl", "commission", "status")}
+    body.update(instrument_id=full["instrument"]["id"], review_html=f'<p><img src="{up["url"]}"></p>')
+    assert client.put(f"/api/trades/{victim['id']}", json=body).status_code == 200
+    path = config.MEDIA_DIR / up["url"].removeprefix("/media/")
+    assert path.exists()
+    assert client.post("/api/backup").status_code == 201
+
+    r = client.delete(f"/api/trades/{victim['id']}")
+    assert r.status_code == 200 and r.json()["backups"] == 1
+    assert not path.exists()  # картинка разбора удалена с диска
+    # следующая синхронизация не возвращает удалённую сделку
+    res = client.post("/api/tinvest/sync", json={"account_id": acc["id"]}).json()["results"][0]
+    assert res["trades_new"] == 0
+    left = client.get("/api/trades", params={"account_id": acc["id"]}).json()["items"]
+    assert all(t["instrument"]["symbol"] != "RIZ6" for t in left)
+
+
+def test_delete_backup(client):
+    name = client.post("/api/backup").json()["name"]
+    assert client.delete(f"/api/backup/{name}").status_code == 204
+    assert client.get("/api/backup").json() == []
+    assert client.delete("/api/backup/journal.db").status_code == 404  # только файлы backup_* в папке бэкапов

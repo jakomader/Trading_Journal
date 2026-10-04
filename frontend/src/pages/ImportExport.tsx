@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, Download, FileSpreadsheet, Upload } from 'lucide-react'
+import { Archive, Download, FileSpreadsheet, Upload, Trash2 } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { api, downloadUrl } from '../api'
 import { fmtDateTime, num, pct } from '../format'
@@ -385,6 +385,15 @@ function Backups() {
       setBusy(false)
     }
   }
+  const remove = async (name: string) => {
+    if (!confirm(`Удалить бэкап ${name}? Восстановить его будет нельзя.`)) return
+    try {
+      await api.del(`/api/backup/${name}`)
+      q.refetch()
+    } catch (e) {
+      toast('error', (e as Error).message)
+    }
+  }
   return (
     <div className="card">
       <div className="card-head"><Archive size={18} /><h3>Бэкапы</h3><span className="hint">zip папки data/ (база + скриншоты), хранятся в data/backups</span>
@@ -393,7 +402,8 @@ function Backups() {
         <table className="table"><tbody>
           {q.data!.map((b) => (
             <tr key={b.name}><td>{b.name}</td><td className="muted">{fmtDateTime(b.created)}</td><td className="r num">{num(b.size / 1024 / 1024, 1)} МБ</td>
-              <td className="r"><a className="btn btn-sm" href={`/api/backup/${b.name}`}><Download size={13} /> Скачать</a></td></tr>
+              <td className="r nowrap"><a className="btn btn-sm" href={`/api/backup/${b.name}`}><Download size={13} /> Скачать</a>{' '}
+                <button className="icon-btn" title="Удалить бэкап" onClick={() => remove(b.name)}><Trash2 size={13} /></button></td></tr>
           ))}
         </tbody></table>
       )}

@@ -82,11 +82,13 @@ export default function Trades() {
   const allSelected = items.length > 0 && items.every((t) => selected.has(t.id))
 
   const deleteSelected = async () => {
-    if (!confirm(`Удалить ${selected.size} сделок вместе со скриншотами?`)) return
-    for (const id of selected) await api.del(`/api/trades/${id}`)
+    if (!confirm(`Удалить ${selected.size} сделок без возможности восстановления? Скриншоты и картинки разбора удалятся с диска, сделки из T-Invest не будут импортированы снова.`)) return
+    let backups = 0
+    for (const id of selected) backups = Math.max(backups, (await api.del<{ backups: number }>(`/api/trades/${id}`))?.backups ?? 0)
     setSelected(new Set())
     qc.invalidateQueries()
     toast('ok', 'Сделки удалены')
+    if (backups) toast('warn', `Они остались в резервных копиях (${backups}) — удалите их в «Импорт и экспорт», если нужно`)
   }
 
   const togglePlan = async (t: Trade) => {

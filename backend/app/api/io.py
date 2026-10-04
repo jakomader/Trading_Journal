@@ -154,6 +154,14 @@ def backups():
     return backup_svc.list_backups()
 
 
+@router.delete("/backup/{name}", status_code=204)
+def delete_backup(name: str):
+    p = backup_svc.backup_path(name)
+    if p is None:
+        raise HTTPException(404, "Бэкап не найден")
+    p.unlink()
+
+
 @router.get("/backup/{name}")
 def download_backup(name: str):
     p = backup_svc.backup_path(name)
