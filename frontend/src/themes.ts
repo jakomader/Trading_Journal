@@ -14,7 +14,6 @@ export const THEMES: ThemeDef[] = [
   { id: 'vscode', name: 'VS Code', dark: true, swatch: ['#1e1e1e', '#252526', '#007acc', '#d4d4d4'] },
   { id: 'terminal', name: 'Terminal', dark: true, swatch: ['#191a1b', '#202122', '#79a617', '#e7eae0'] },
   { id: 'bybit', name: 'Bybit', dark: true, swatch: ['#101014', '#17181e', '#f7a600', '#ffffff'] },
-  { id: 'hyper', name: 'Hyper', dark: true, swatch: ['#050505', '#0c0c0c', '#f3c3a0', '#6be3b4'] },
 ]
 
 export const themeById = (id: string) => THEMES.find((t) => t.id === id) ?? THEMES[0]

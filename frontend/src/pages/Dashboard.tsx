@@ -1,7 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import PnlCalendar from '../components/PnlCalendar'
-import PnlDots from '../components/PnlDots'
-import dayjs from 'dayjs'
 import { ExternalLink, Info } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -13,7 +11,7 @@ import LimitBanner from '../components/LimitBanner'
 import { Empty, GradeBadge, Loading, Stat } from '../components/ui'
 import { fmtDuration, money, num, pct, rMult } from '../format'
 import { useAccounts, useCurrentAccount, useScopeParams } from '../store'
-import type { PeriodRow, Summary } from '../types'
+import type { Summary } from '../types'
 
 function Sparkline({ values }: { values: number[] }) {
   const t = useChartTokens()
@@ -48,26 +46,6 @@ function EquityMini({ data, ccy }: { data: Summary; ccy: Summary['currency'] }) 
   return <EChart option={option} height={240} ariaLabel="Кривая баланса" />
 }
 
-/** ▲/▼ изменение за последние 7 дней — как в карточках бирж. */
-function Delta({ v, text }: { v: number; text: string }) {
-  if (!Number.isFinite(v)) return null
-  return <span className={v > 0 ? 'pos' : v < 0 ? 'neg' : 'muted'}>{v > 0 ? '▲' : v < 0 ? '▼' : '•'} {text}</span>
-}
-
-function useWeekDeltas(params: Record<string, string | number | undefined>) {
-  const q = useQuery({ queryKey: ['periods', 'day', params], queryFn: () => api.get<{ items: PeriodRow[] }>('/api/stats/periods/day', params) })
-  const today = dayjs().startOf('day')
-  const pick = (from: number, to: number) => (q.data?.items ?? []).filter((r) => {
-    const d = today.diff(dayjs(r.start).startOf('day'), 'day')
-    return d >= from && d <= to
-  })
-  const agg = (rs: PeriodRow[]) => {
-    const trades = rs.reduce((a, r) => a + r.trades, 0)
-    return { pnl: rs.reduce((a, r) => a + r.pnl, 0), trades, wins: rs.reduce((a, r) => a + r.wins, 0), wr: trades ? rs.reduce((a, r) => a + r.wins, 0) / trades : NaN }
-  }
-  return { last: agg(pick(0, 6)), prev: agg(pick(7, 13)) }
-}
-
 export default function Dashboard() {
   const params = useScopeParams()
   const acc = useCurrentAccount()
@@ -75,7 +53,6 @@ export default function Dashboard() {
   const limits = useLimits()
   const nav = useNavigate()
   const q = useQuery({ queryKey: ['summary', params], queryFn: () => api.get<Summary>('/api/stats/summary', params) })
-  const wk = useWeekDeltas(params)
 
   if (accounts.data && accounts.data.length === 0) {
     return (
@@ -107,20 +84,15 @@ export default function Dashboard() {
             <div className="stats-grid">
               <Stat big label="Текущий баланс" value={money(s.current_balance, ccy)} foot={`старт ${money(s.initial_deposit, ccy)}`} />
               <Stat big label={s.filtered ? 'P&L по фильтру' : 'Общий P&L'} value={money(s.total_pnl, ccy, { sign: true })} cls={s.total_pnl >= 0 ? 'pos' : 'neg'}
-                foot={<>доходность {pct(s.total_return, 2, true)} · <Delta v={wk.last.pnl} text={`${money(wk.last.pnl, ccy, { sign: true, int: true })} за 7 дней`} /></>} />
-              <Stat big label="Win rate" value={pct(s.win_rate, 1)} foot={<>{s.wins} приб. · {s.losses} убыт. ·{' '}
-                {Number.isFinite(wk.last.wr) && Number.isFinite(wk.prev.wr)
-                  ? <Delta v={wk.last.wr - wk.prev.wr} text={`${num(Math.abs(wk.last.wr - wk.prev.wr) * 100, 0)} п.п. за 7 дней`} />
-                  : `${s.breakeven} БУ`}</>} />
-              <Stat big label="Профит-фактор" value={s.profit_factor === null ? '—' : num(s.profit_factor, 2)}
-                foot={<>{s.trades} сделок · <Delta v={wk.last.trades - wk.prev.trades} text={`${wk.last.trades} за 7 дней`} /></>} />
+                foot={`доходность ${pct(s.total_return, 2, true)}`} />
+              <Stat big label="Win rate" value={pct(s.win_rate, 1)} foot={`${s.wins} приб. · ${s.losses} убыт. · ${s.breakeven} БУ`} />
+              <Stat big label="Профит-фактор" value={s.profit_factor === null ? '—' : num(s.profit_factor, 2)} foot={`${s.trades} сделок`} />
             </div>
             <div className="card">
               <div className="card-head"><h3>Кривая баланса</h3><span className="hint">по сделкам{s.filtered ? ' (фильтр)' : ''}</span>
                 <div className="right"><Link to="/charts" className="small">Все графики →</Link></div></div>
               <EquityMini data={s} ccy={ccy} />
             </div>
-            <PnlDots />
             <PnlCalendar />
             <div className="grid grid-3">
               <div className="card">
