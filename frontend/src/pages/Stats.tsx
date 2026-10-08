@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import DisciplineStats from '../components/DisciplineStats'
+import PnlCalendar from '../components/PnlCalendar'
 import FiltersBar from '../components/FiltersBar'
 import { Empty, GradeBadge, LimitBadge, Loading } from '../components/ui'
 import { DIRECTION_RU, fmtDuration, GOAL_RU, money, num, pct, rMult, WEEKDAYS_FULL } from '../format'
@@ -168,11 +169,12 @@ export default function Stats() {
       <div className="tabs">
         {PERIOD_TABS.map((t) => <button key={t.k} className={tab === t.k ? 'on' : ''} onClick={() => setSp({ tab: t.k })}>{t.l}</button>)}
         <span style={{ width: 16 }} />
+        <button className={tab === 'calendar' ? 'on' : ''} onClick={() => setSp({ tab: 'calendar' })}>Календарь</button>
         <button className={tab === 'discipline' ? 'on' : ''} onClick={() => setSp({ tab: 'discipline' })}>Дисциплина</button>
         <span style={{ width: 16 }} />
         {BREAKDOWN_TABS.map((t) => <button key={t.k} className={tab === t.k ? 'on' : ''} onClick={() => setSp({ tab: t.k })}>{t.l}</button>)}
       </div>
-      {tab === 'discipline' ? <DisciplineStats /> : (
+      {tab === 'calendar' ? <PnlCalendar /> : tab === 'discipline' ? <DisciplineStats /> : (
         <div className="card" style={{ padding: 0 }}>
           {isPeriod ? <PeriodTable kind={tab} /> : <BreakdownTable field={tab} />}
         </div>

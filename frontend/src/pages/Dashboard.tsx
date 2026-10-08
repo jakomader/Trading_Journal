@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import PnlCalendar from '../components/PnlCalendar'
 import { ExternalLink, Info } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -92,6 +93,7 @@ export default function Dashboard() {
                 <div className="right"><Link to="/charts" className="small">Все графики →</Link></div></div>
               <EquityMini data={s} ccy={ccy} />
             </div>
+            <PnlCalendar />
             <div className="grid grid-3">
               <div className="card">
                 <div className="card-head"><h3>R и матожидание</h3></div>
