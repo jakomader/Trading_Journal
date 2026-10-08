@@ -212,6 +212,55 @@
   --good: #20b26c; --critical: #cc3939;
 }
 
+/* Hyper — чёрный «терминал» с тёплым свечением: тонкие линии-сетки с ромбами по углам карточек, персиковый акцент,
+   мятный рост, кораллово-красное падение, кнопки-пилюли. Серии — валидатор на #101010 и #0a0a0a: предупреждение CVD 6.5
+   у пары s4/s3, легенда есть всегда. */
+:root[data-theme='hyper'] {
+  color-scheme: dark;
+  --bg: #050505;
+  --bg-elev: #0a0a0a;
+  --surface: #0c0c0c;
+  --surface-2: #131313;
+  --surface-3: #1d1d1d;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f4f1ee;
+  --text-2: #bdb8b3;
+  --muted: #7f7a76;
+  --accent: #f3c3a0;
+  --accent-2: #e2a57d;
+  --accent-grad: linear-gradient(180deg, #f8d3b6 0%, #f0b88f 100%);
+  --accent-soft: rgba(243, 195, 160, 0.12);
+  --on-accent: #1a120c;
+  --pos: #6be3b4;
+  --pos-soft: rgba(107, 227, 180, 0.10);
+  --neg: #f26b6b;
+  --neg-soft: rgba(242, 107, 107, 0.11);
+  --warn: #f0b35a;
+  --warn-soft: rgba(240, 179, 90, 0.12);
+  --grid: #1b1b1b;
+  --axis: #2e2e2e;
+  --glow: radial-gradient(1400px 420px at 50% -120px, rgba(234, 140, 80, 0.22), transparent 70%);
+  --shadow: 0 16px 48px rgba(0, 0, 0, 0.7);
+  --s1: #c87a4c; --s2: #3d8fe0; --s3: #20a57a; --s4: #e0534f;
+  --s5: #1aa3b0; --s6: #8a9a1a; --s7: #8a7ee8; --s8: #c8508f;
+  --good: #3fc493; --critical: #e0534f;
+}
+:root[data-theme='hyper'] .card,
+:root[data-theme='hyper'] .stat { position: relative; border-radius: 3px; background: linear-gradient(180deg, rgba(255,255,255,.018), rgba(255,255,255,0) 60%), var(--surface); }
+:root[data-theme='hyper'] .card::before, :root[data-theme='hyper'] .card::after,
+:root[data-theme='hyper'] .stat::before, :root[data-theme='hyper'] .stat::after {
+  content: ''; position: absolute; top: -4px; width: 7px; height: 7px; background: #8b8682; transform: rotate(45deg); pointer-events: none;
+}
+:root[data-theme='hyper'] .card::before, :root[data-theme='hyper'] .stat::before { left: -4px; }
+:root[data-theme='hyper'] .card::after, :root[data-theme='hyper'] .stat::after { right: -4px; }
+:root[data-theme='hyper'] .modal .card::before, :root[data-theme='hyper'] .modal .card::after { display: none; }
+:root[data-theme='hyper'] .btn, :root[data-theme='hyper'] .seg, :root[data-theme='hyper'] .seg button,
+:root[data-theme='hyper'] .badge, :root[data-theme='hyper'] .chip { border-radius: 999px; }
+:root[data-theme='hyper'] .stat .value { font-weight: 500; letter-spacing: -0.02em; }
+:root[data-theme='hyper'] .card-head h3 { font-size: 16px; font-weight: 600; }
+:root[data-theme='hyper'] input, :root[data-theme='hyper'] select, :root[data-theme='hyper'] textarea { border-radius: 6px; }
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {
