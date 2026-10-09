@@ -212,6 +212,7 @@ export default function Portfolio() {
             <div className="grid grid-3" style={{ marginBottom: 16 }}>{d.accounts.filter((a) => a.prop && !a.archived).map((a) => <PropCard key={a.id} a={a} />)}</div>
           )}
           <div className="card" style={{ padding: 0 }}>
+            <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr><th>Счёт</th><th>Валюта</th><th className="r">Сделок</th><th className="r">Начальный депозит</th><th className="r">Баланс</th><th className="r">P&L</th><th className="r">Доходность</th>
@@ -244,6 +245,7 @@ export default function Portfolio() {
                 ))}
               </tbody>
             </table>
+            </div>
             {d.accounts.length === 0 && <div className="empty">Счетов нет — создайте первый или импортируйте Excel-журнал.</div>}
           </div>
         </>
