@@ -81,6 +81,15 @@ class Account(Base):
     status: Mapped[str] = mapped_column(String(24), default="ongoing", server_default="ongoing")
     # Входит ли счёт в личный капитал (проп-счёт — обычно нет: это деньги фирмы)
     in_capital: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # Правила проп-фирмы (пусто — нет): макс. убыток от старта (доля), вид — static | trailing | trailing_lock
+    # (плавающий от максимума до уровня старта), цель по прибыли (доля), минимум торговых дней, «день» фирмы
+    prop_max_loss: Mapped[float | None] = mapped_column(Float)
+    prop_max_loss_kind: Mapped[str | None] = mapped_column(String(16))
+    prop_target: Mapped[float | None] = mapped_column(Float)
+    prop_min_days: Mapped[int | None] = mapped_column(Integer)
+    prop_daily_loss: Mapped[float | None] = mapped_column(Float)
+    prop_tz: Mapped[str | None] = mapped_column(String(48))  # часовой пояс дня фирмы, напр. Europe/Prague
+    prop_day_start: Mapped[int | None] = mapped_column(Integer)  # час начала дня фирмы (0 — полночь, 17 — 17:00)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
 
     cash_flows: Mapped[list["CashFlow"]] = relationship(
@@ -141,6 +150,9 @@ class Setup(Base):
     name: Mapped[str] = mapped_column(String(128), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
     rules: Mapped[list | None] = mapped_column(JSON)  # чек-лист входа: правила сетапа
+    manage_rules: Mapped[list | None] = mapped_column(JSON)  # правила сопровождения — отмечаются при закрытии
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    history: Mapped[list | None] = mapped_column(JSON)  # прежние версии: [{version, rules, manage_rules, until}]
 
 
 class Tag(Base):
@@ -179,6 +191,10 @@ class Trade(Base):
     commission: Mapped[float] = mapped_column(Float, default=0.0)
     plan_followed: Mapped[bool | None] = mapped_column(Boolean)
     checklist: Mapped[dict | None] = mapped_column(JSON)  # {правило: выполнено}
+    manage_checklist: Mapped[dict | None] = mapped_column(JSON)  # правила сопровождения при закрытии
+    checklist_reasons: Mapped[dict | None] = mapped_column(JSON)  # {правило: почему не выполнено}
+    setup_version: Mapped[int | None] = mapped_column(Integer)  # версия правил сетапа, по которой отмечен чек-лист
+    breakeven_at: Mapped[datetime | None] = mapped_column(DateTime)  # стоп перенесён на вход
     # Максимальное движение цены против позиции (MAE) и в её сторону (MFE) за время сделки, в единицах цены
     mae: Mapped[float | None] = mapped_column(Float)
     mfe: Mapped[float | None] = mapped_column(Float)
@@ -214,6 +230,45 @@ class Trade(Base):
         back_populates="trade", lazy="selectin", order_by="Media.position", cascade="all, delete-orphan"
     )
     notes: Mapped[list["Note"]] = relationship(secondary=note_trades, back_populates="trades", lazy="selectin")
+    updates: Mapped[list["TradeUpdate"]] = relationship(
+        lazy="selectin", order_by="TradeUpdate.at", cascade="all, delete-orphan"
+    )
+
+
+class TradeUpdate(Base):
+    """Запись по открытой позиции: что происходит, с датой (скриншоты — в медиа сделки, вид «update»)."""
+
+    __tablename__ = "trade_updates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trade_id: Mapped[int] = mapped_column(ForeignKey("trades.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime)
+    text: Mapped[str] = mapped_column(Text, default="")
+
+
+class ReviewCard(Base):
+    """Карточка дня или недели (Daily / Weekly Report Card): оценка процесса, фокус, ошибки, оценки сделок."""
+
+    __tablename__ = "review_cards"
+    __table_args__ = (UniqueConstraint("kind", "start", name="uq_review_card_kind_start"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # day | week
+    start: Mapped[date] = mapped_column(Date, index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)  # текстовые поля и оценки
+    trade_grades: Mapped[dict | None] = mapped_column(JSON)  # {id сделки: оценка исполнения}
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), onupdate=func.current_timestamp())
+
+
+class PeriodReport(Base):
+    """Отчёт за месяц или квартал: цифры считаются на лету, хранятся только ваши выводы."""
+
+    __tablename__ = "period_reports"
+    __table_args__ = (UniqueConstraint("kind", "start", name="uq_period_report_kind_start"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # month | quarter
+    start: Mapped[date] = mapped_column(Date)
+    conclusions_html: Mapped[str] = mapped_column(Text, default="")
+    conclusions_text: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), onupdate=func.current_timestamp())
 
 
 class Media(Base):
@@ -246,6 +301,7 @@ class Note(Base):
     content_text: Mapped[str] = mapped_column(Text, default="")
     # Настрой плана (Narrative в Notion): bullish | bearish | neutral | day_off
     bias: Mapped[str | None] = mapped_column(String(16))
+    void_reason: Mapped[str | None] = mapped_column(Text)  # план аннулирован: рынок пошёл против — почему
     instrument_id: Mapped[int | None] = mapped_column(ForeignKey("instruments.id", ondelete="SET NULL"))
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())

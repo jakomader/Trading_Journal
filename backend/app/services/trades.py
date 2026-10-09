@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -99,6 +99,7 @@ def to_calc(t: Trade) -> calc.TradeIn:
         executions=tuple(e.name for e in t.executions),
         account=t.account.name if t.account else None,
         is_copy=t.parent_id is not None,
+        breakeven=t.breakeven_at is not None,
     )
 
 
@@ -386,6 +387,12 @@ def apply_payload(session: Session, trade: Trade, data) -> list[str]:
     trade.commission = data.commission or 0.0
     trade.plan_followed = data.plan_followed
     trade.checklist = {k.strip(): bool(v) for k, v in data.checklist.items() if k.strip()} if data.checklist else None
+    trade.manage_checklist = {k.strip(): bool(v) for k, v in data.manage_checklist.items() if k.strip()} if data.manage_checklist else None
+    unmet = {k for k, v in {**(trade.checklist or {}), **(trade.manage_checklist or {})}.items() if not v}
+    reasons = {k: v.strip() for k, v in (data.checklist_reasons or {}).items() if k in unmet and v and v.strip()}
+    trade.checklist_reasons = reasons or None
+    if trade.checklist and trade.setup is not None:
+        trade.setup_version = trade.setup_version if trade.setup_version and not moved_setup(trade) else trade.setup.version
     trade.comment = data.comment
     trade.status = data.status
     trade.result_r = data.result_r
@@ -399,6 +406,14 @@ def apply_payload(session: Session, trade: Trade, data) -> list[str]:
         trade.review_text = html_to_text(data.review_html)
     if moved != (trade.entry_at, trade.exit_at, trade.entry_price, trade.direction, trade.instrument.id if trade.instrument else None):
         trade.mae = trade.mfe = trade.excursion_at = None  # время, цена или инструмент изменились — пересчитать MAE/MFE
+    if trade.entry_price is not None and (data.best_price is not None or data.worst_price is not None):
+        # лучшая/худшая цена записаны вручную — это и есть MFE/MAE (свечами не пересчитываются)
+        sign = 1 if trade.direction == "long" else -1
+        if data.best_price is not None:
+            trade.mfe = max(sign * (data.best_price - trade.entry_price), 0.0)
+        if data.worst_price is not None:
+            trade.mae = max(-sign * (data.worst_price - trade.entry_price), 0.0)
+        trade.excursion_at = trade.excursion_at or datetime.now()
     trade.tags = tags_by_names(session, data.tags)
     trade.notes = list(session.scalars(select(Note).where(Note.id.in_(data.note_ids)))) if data.note_ids else []
     default_rate = float(settings_svc.get_all(session)["default_usd_rate"])
@@ -476,6 +491,22 @@ def row_calc(r: calc.Row) -> dict:
     }
 
 
+def _price_at(t: Trade, excursion: float | None, side: int) -> float | None:
+    """Лучшая (side=1) или худшая (side=-1) цена из MFE/MAE."""
+    if excursion is None or t.entry_price is None:
+        return None
+    sign = 1 if t.direction == "long" else -1
+    return t.entry_price + side * sign * excursion
+
+
+def moved_setup(trade: Trade) -> bool:
+    """Сделку перевели на другой сетап — версия правил берётся у нового."""
+    from sqlalchemy import inspect
+
+    hist = inspect(trade).attrs.setup.history
+    return bool(hist.added and hist.deleted)
+
+
 def trade_out(t: Trade, row: calc.Row | None, s: calc.CalcSettings, full: bool = True) -> dict:
     acc_s = settings_svc.calc_settings(t.account) if t.account else s
     out = {
@@ -506,8 +537,19 @@ def trade_out(t: Trade, row: calc.Row | None, s: calc.CalcSettings, full: bool =
         "commission": t.commission,
         "plan_followed": t.plan_followed,
         "checklist": t.checklist,
+        "manage_checklist": t.manage_checklist,
+        "checklist_reasons": t.checklist_reasons,
+        "setup_version": t.setup_version,
+        "setup_rules": (t.setup.rules or []) if t.setup else [],
+        "setup_manage_rules": (t.setup.manage_rules or []) if t.setup else [],
+        "breakeven_at": t.breakeven_at,
+        "updates": [{"id": u.id, "at": u.at, "text": u.text} for u in t.updates] if full else [],
         "mae": t.mae,
         "mfe": t.mfe,
+        "best_price": _price_at(t, t.mfe, 1),
+        "worst_price": _price_at(t, t.mae, -1),
+        "planned_rr": abs(t.take_profit - t.entry_price) / abs(t.entry_price - t.stop_loss)
+        if None not in (t.take_profit, t.entry_price, t.stop_loss) and t.entry_price != t.stop_loss else None,
         "comment": t.comment if full else (t.comment or "")[:300],
         "status": t.status,
         "result_r": t.result_r,

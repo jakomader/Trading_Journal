@@ -11,8 +11,8 @@ from .. import calc
 from sqlalchemy import func, select
 
 from .. import config
-from ..models import Media, Note, Trade
-from ..schemas import CopyIn, TradeIn
+from ..models import Media, Note, Trade, TradeUpdate
+from ..schemas import CopyIn, TradeIn, TradeUpdateIn
 from ..services import backup as backup_svc, media as media_svc, trades as trades_svc
 from .deps import Scope, SessionDep, ledger_for, scope
 
@@ -128,6 +128,42 @@ def update_trade(trade_id: int, data: TradeIn, session: Session = SessionDep):
     if t is None:
         raise HTTPException(404, "Сделка не найдена")
     return _save(session, t, data, trade_id)
+
+
+def _out(session: Session, t: Trade) -> dict:
+    ledger = trades_svc.account_ledger(session, t.account)
+    return trades_svc.trade_out(t, ledger.by_id.get(t.id), ledger.settings)
+
+
+@router.post("/{trade_id}/breakeven")
+def breakeven(trade_id: int, on: bool = True, session: Session = SessionDep):
+    """Стоп перенесён на вход: позиция больше не рискует депозитом (дневной лимит её не считает).
+    Исходный стоп остаётся — по нему считается R."""
+    t = session.get(Trade, trade_id)
+    if t is None:
+        raise HTTPException(404, "Сделка не найдена")
+    t.breakeven_at = datetime.now().replace(microsecond=0) if on else None
+    session.commit()
+    return _out(session, t)
+
+
+@router.post("/{trade_id}/updates", status_code=201)
+def add_update(trade_id: int, data: TradeUpdateIn, session: Session = SessionDep):
+    t = session.get(Trade, trade_id)
+    if t is None:
+        raise HTTPException(404, "Сделка не найдена")
+    t.updates.append(TradeUpdate(at=(data.at or datetime.now()).replace(tzinfo=None, microsecond=0), text=data.text.strip()))
+    session.commit()
+    return _out(session, t)
+
+
+@router.delete("/updates/{update_id}", status_code=204)
+def delete_update(update_id: int, session: Session = SessionDep):
+    u = session.get(TradeUpdate, update_id)
+    if u is None:
+        raise HTTPException(404, "Запись не найдена")
+    session.delete(u)
+    session.commit()
 
 
 @router.post("/{trade_id}/copy", status_code=201)

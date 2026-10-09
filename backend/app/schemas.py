@@ -50,6 +50,10 @@ class TradeIn(BaseModel):
     commission: float = 0.0
     plan_followed: bool | None = None
     checklist: dict[str, bool] | None = None  # чек-лист входа: правило → выполнено
+    manage_checklist: dict[str, bool] | None = None  # правила сопровождения, отмечаются при закрытии
+    checklist_reasons: dict[str, str] | None = None  # почему правило не выполнено
+    best_price: float | None = None  # лучшая цена за время сделки (MFE), если записываете сами
+    worst_price: float | None = None  # худшая цена (MAE)
     comment: str | None = None
     tags: list[str] = []
     note_ids: list[int] = []
@@ -143,6 +147,13 @@ class AccountIn(BaseModel):
     archived: bool | None = None
     status: AccountStatus | None = None
     in_capital: bool | None = None
+    prop_max_loss: float | None = Field(default=None, gt=0, le=1)
+    prop_max_loss_kind: Literal["static", "trailing", "trailing_lock"] | None = None
+    prop_target: float | None = Field(default=None, gt=0, le=10)
+    prop_min_days: int | None = Field(default=None, ge=1, le=365)
+    prop_daily_loss: float | None = Field(default=None, gt=0, le=1)
+    prop_tz: str | None = Field(default=None, max_length=48)
+    prop_day_start: int | None = Field(default=None, ge=0, le=23)
 
     @field_validator("grade_risk", mode="before")
     @classmethod
@@ -169,7 +180,14 @@ class DictItemIn(BaseModel):
     description: str | None = None
     color: str | None = None
     rules: list[str] | None = None  # сетап: правила чек-листа
+    manage_rules: list[str] | None = None  # сетап: правила сопровождения позиции
     kind: Literal["mistake", "emotion"] | None = None  # тег: ошибка или эмоция
+
+
+class ReconcileIn(BaseModel):
+    balance: float
+    at: datetime | None = None
+    comment: str | None = None
 
 
 class NoteIn(BaseModel):
@@ -183,13 +201,19 @@ class NoteIn(BaseModel):
     bias: Bias | None = None
     instrument_id: int | None = None
     archived: bool = False
+    void_reason: str | None = None
 
 
 class CashFlowIn(BaseModel):
     at: datetime
     amount: float = Field(gt=0)
-    kind: Literal["deposit", "withdrawal", "payout"] = "deposit"
+    kind: Literal["deposit", "withdrawal", "payout", "correction"] = "deposit"
     comment: str | None = None
+
+
+class TradeUpdateIn(BaseModel):
+    at: datetime | None = None
+    text: str = Field(min_length=1, max_length=5000)
 
 
 class CopyIn(BaseModel):

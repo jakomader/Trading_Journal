@@ -52,9 +52,29 @@ def note_out(n: Note, full: bool = True) -> dict:
         "popularity": len(n.trades),
         "last_used": last_used,
     }
+    out["void_reason"] = n.void_reason
     if full:
         out["content_html"] = n.content_html
     return out
+
+
+def plan_stats(session: Session, n: Note) -> dict:
+    """Сделки плана: результат в R и сколько из них по нарративу (bias) и против него."""
+    items, cache = [], {}
+    for t in sorted(n.trades, key=lambda t: t.entry_at):
+        if t.account_id not in cache:
+            cache[t.account_id] = trades_svc.account_ledger(session, t.account)
+        row = cache[t.account_id].by_id.get(t.id)
+        side = None
+        if n.bias in ("bullish", "bearish"):
+            side = "with" if (n.bias == "bullish") == (t.direction == "long") else "against"
+        items.append({"id": t.id, "label": f"{t.instrument.symbol if t.instrument else '—'} · {t.entry_at:%d.%m %H:%M}",
+                      "direction": t.direction, "status": t.status, "r": row.r if row else None, "side": side})
+    closed = [x for x in items if x["r"] is not None]
+    def group(xs):
+        return {"trades": len(xs), "sum_r": sum(x["r"] for x in xs), "wins": sum(1 for x in xs if x["r"] > 0)}
+    return {"trades": items, "closed": group(closed), "with": group([x for x in closed if x["side"] == "with"]),
+            "against": group([x for x in closed if x["side"] == "against"])}
 
 
 @router.get("/notes")
@@ -91,6 +111,7 @@ def _apply(session: Session, n: Note, data: NoteIn) -> None:
     n.bias = data.bias
     n.instrument_id = data.instrument_id
     n.archived = data.archived
+    n.void_reason = (data.void_reason or "").strip() or None
     n.trades = list(session.scalars(select(Trade).where(Trade.id.in_(data.trade_ids)))) if data.trade_ids else []
 
 
@@ -108,7 +129,7 @@ def get_note(note_id: int, session: Session = SessionDep):
     n = session.get(Note, note_id)
     if n is None:
         raise HTTPException(404, "Заметка не найдена")
-    return note_out(n)
+    return {**note_out(n), "plan": plan_stats(session, n) if n.trades else None}
 
 
 @router.put("/notes/{note_id}")

@@ -73,6 +73,7 @@ class TradeIn:
     executions: tuple[str, ...] = ()
     account: str | None = None
     is_copy: bool = False
+    breakeven: bool = False  # стоп перенесён на вход — позиция больше не рискует депозитом
 
     @property
     def duration_min(self) -> float | None:
@@ -1012,7 +1013,7 @@ def others_summary(others: Sequence[TradeIn], all_rows: Sequence[Row], s: CalcSe
     rs = [r for r in (potential_r(t, all_rows, s) for t in missed) if r is not None]
     return {
         "open_trades": len(opened),
-        "open_risk": sum(balance_at(all_rows, t.entry_at, s) * float(t.risk_pct or 0) for t in opened),
+        "open_risk": sum(balance_at(all_rows, t.entry_at, s) * float(t.risk_pct or 0) for t in opened if not t.breakeven),
         "missed_trades": len(missed),
         "missed_r": sum(rs),
         "missed_wins": sum(1 for r in rs if r > 0),

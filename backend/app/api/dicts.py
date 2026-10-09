@@ -1,6 +1,8 @@
 """Справочники: инструменты (с поиском TradingView), сетапы, теги."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
@@ -111,6 +113,8 @@ def _dict_routes(model, path: str, title: str, usage):
         return [
             {"id": o.id, "name": o.name, "description": getattr(o, "description", None),
              "color": getattr(o, "color", None), "rules": getattr(o, "rules", None) or [],
+             "manage_rules": getattr(o, "manage_rules", None) or [], "version": getattr(o, "version", None),
+             "history": getattr(o, "history", None) or [],
              "kind": getattr(o, "kind", None), "usage": counts.get(o.id, 0)}
             for o in session.scalars(select(model).order_by(model.name))
         ]
@@ -153,8 +157,21 @@ def _fill(o, data: DictItemIn) -> None:
         o.description = data.description
     if hasattr(o, "color"):
         o.color = data.color
-    if hasattr(o, "rules") and data.rules is not None:
-        o.rules = [r.strip() for r in data.rules if r.strip()] or None
+    if hasattr(o, "rules") and (data.rules is not None or data.manage_rules is not None):
+        rules = [r.strip() for r in data.rules if r.strip()] or None if data.rules is not None else o.rules
+        manage = [r.strip() for r in data.manage_rules if r.strip()] or None if data.manage_rules is not None else o.manage_rules
+        if (rules, manage) != (o.rules, o.manage_rules) and o.id is not None:
+            # правила меняются после того, как по ним отмечали сделки, — новая версия, прежняя сохраняется
+            from sqlalchemy.orm import object_session
+
+            used = object_session(o).scalar(select(func.count(Trade.id)).where(
+                Trade.setup_id == o.id, Trade.setup_version == (o.version or 1)))
+            if used:
+                o.history = [*(o.history or []), {"version": o.version or 1, "rules": o.rules or [],
+                                                  "manage_rules": o.manage_rules or [],
+                                                  "until": datetime.now().replace(microsecond=0).isoformat()}]
+                o.version = (o.version or 1) + 1
+        o.rules, o.manage_rules = rules, manage
     if hasattr(o, "kind"):
         o.kind = data.kind
 

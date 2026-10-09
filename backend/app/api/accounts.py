@@ -1,7 +1,7 @@
 """Счета и портфель."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, select
@@ -9,16 +9,20 @@ from sqlalchemy.orm import Session
 
 from .. import calc
 from ..models import Account, CashFlow, FinOperation, Trade
-from ..schemas import AccountIn, CashFlowIn
-from ..services import fx, trades as trades_svc
+from ..schemas import AccountIn, CashFlowIn, ReconcileIn
+from ..services import fx, prop as prop_svc, trades as trades_svc
 from ..services import settings as settings_svc
 from .deps import SessionDep
 
 router = APIRouter(prefix="/api", tags=["Счета"])
 
 
+PROP_FIELDS = ("prop_max_loss", "prop_max_loss_kind", "prop_target", "prop_min_days", "prop_daily_loss", "prop_tz", "prop_day_start")
+
+
 def account_out(session: Session, a: Account, ledger: trades_svc.Ledger | None = None) -> dict:
     ledger = ledger or trades_svc.account_ledger(session, a)
+    open_risk = calc.others_summary(ledger.others, ledger.rows, ledger.settings)["open_risk"]
     m = calc.summary(ledger.rows, ledger.settings)
     flows = [f.amount for f in a.cash_flows]
     balance = a.initial_deposit + m["total_pnl"] + sum(flows)
@@ -42,6 +46,9 @@ def account_out(session: Session, a: Account, ledger: trades_svc.Ledger | None =
         "archived": a.archived,
         "status": a.status,
         "in_capital": a.in_capital,
+        **{k: getattr(a, k) for k in PROP_FIELDS},
+        "prop": prop_svc.prop_status(a, ledger, open_risk),
+        "corrections": sum(f.amount for f in a.cash_flows if f.kind == "correction"),
         "trades": len(ledger.rows),
         "open_trades": sum(1 for t in ledger.others if t.status == "open"),
         "balance": balance,
@@ -69,7 +76,7 @@ def _apply(a: Account, data: AccountIn, creating: bool) -> None:
     for k, v in values.items():
         if v is None and creating and k in defaults:
             v = defaults[k]
-        if v is not None or k in ("broker", "description", "color"):
+        if v is not None or k in ("broker", "description", "color", *PROP_FIELDS):
             setattr(a, k, v)
 
 
@@ -185,6 +192,20 @@ def add_cash_flow(account_id: int, data: CashFlowIn, session: Session = SessionD
     session.add(f)
     session.commit()
     return cash_flow_out(f)
+
+
+@router.post("/accounts/{account_id}/reconcile", status_code=201)
+def reconcile(account_id: int, data: ReconcileIn, session: Session = SessionDep):
+    """Сверка с брокером: разница между реальным балансом и расчётным записывается корректировкой —
+    история сделок не правится."""
+    a = trades_svc.get_account(session, account_id)
+    diff = round(data.balance - account_out(session, a)["balance"], 2)
+    if abs(diff) < 0.005:
+        return {"diff": 0.0}
+    session.add(CashFlow(account_id=a.id, at=(data.at or datetime.now()).replace(tzinfo=None, microsecond=0), amount=diff,
+                         kind="correction", comment=data.comment or "Сверка с брокером"))
+    session.commit()
+    return {"diff": diff}
 
 
 @router.put("/cashflows/{flow_id}")
