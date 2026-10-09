@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  BookOpen, BriefcaseBusiness, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileSpreadsheet, Goal, HandCoins,
-  Landmark, LayoutDashboard, List, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal,
-  Wallet, WalletCards,
+  BookOpen, BriefcaseBusiness, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileChartColumn, FileSpreadsheet, Goal, HandCoins, Landmark, LayoutDashboard, List, NotebookPen, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Wallet, WalletCards,
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import OperationModal from './fin/OperationModal'
@@ -37,7 +35,10 @@ const NAV: { caption: string; items: NavItem[] }[] = [
       { to: '/charts', label: 'Графики', icon: <ChartLine size={20} /> },
       { to: '/limits', label: 'Лимиты', icon: <ShieldAlert size={20} /> },
       { to: '/goals', label: 'Цели трейдинга', icon: <Goal size={20} /> },
+      { to: '/reports', label: 'Отчёты', icon: <FileChartColumn size={20} /> },
+      { to: '/cards', label: 'Карточки дня и недели', icon: <NotebookPen size={20} /> },
       { to: '/notes', label: 'Заметки и разборы', icon: <BookOpen size={20} /> },
+      { to: '/search', label: 'Поиск по журналу', icon: <Search size={20} /> },
       { to: '/portfolio', label: 'Торговые счета', icon: <Wallet size={20} /> },
     ],
   },

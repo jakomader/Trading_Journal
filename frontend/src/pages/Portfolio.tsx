@@ -31,6 +31,8 @@ type Draft = {
   name: string; base_currency: Currency; broker: string; description: string; color: string; initial_deposit: string
   limit_day: string; limit_week: string; limit_quarter: string; near_ratio: string; goal_week: string; goal_year: string
   grade_risk: Record<Grade, string>; archived: boolean; status: AccountStatus; in_capital: boolean
+  prop_max_loss: string; prop_max_loss_kind: string; prop_target: string; prop_min_days: string; prop_daily_loss: string
+  prop_tz: string; prop_day_start: string
 }
 
 const p100 = (v: number) => String(+(v * 100).toFixed(6))
@@ -43,7 +45,12 @@ const toDraft = (a?: Account): Draft => ({
   archived: a?.archived ?? false,
   status: a?.status ?? 'ongoing',
   in_capital: a?.in_capital ?? true,
+  prop_max_loss: a?.prop_max_loss ? p100(a.prop_max_loss) : '', prop_max_loss_kind: a?.prop_max_loss_kind ?? 'static',
+  prop_target: a?.prop_target ? p100(a.prop_target) : '', prop_min_days: a?.prop_min_days ? String(a.prop_min_days) : '',
+  prop_daily_loss: a?.prop_daily_loss ? p100(a.prop_daily_loss) : '', prop_tz: a?.prop_tz ?? '',
+  prop_day_start: a?.prop_day_start != null ? String(a.prop_day_start) : '',
 })
+const orNull = (s: string, k = 1) => (s.trim() === '' ? null : Number(s.replace(',', '.')) / k)
 const num_ = (s: string) => Number(String(s).replace(',', '.'))
 
 export function AccountModal({ account, onClose }: { account?: Account; onClose: () => void }) {
@@ -60,6 +67,9 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
       limit_quarter: num_(d.limit_quarter) / 100, near_ratio: num_(d.near_ratio) / 100, goal_week: num_(d.goal_week) / 100,
       goal_year: num_(d.goal_year) / 100, grade_risk: Object.fromEntries(GRADES.map((g) => [g, num_(d.grade_risk[g]) / 100])),
       archived: d.archived, status: d.status, in_capital: d.in_capital,
+      prop_max_loss: orNull(d.prop_max_loss, 100), prop_max_loss_kind: d.prop_max_loss ? d.prop_max_loss_kind : null,
+      prop_target: orNull(d.prop_target, 100), prop_min_days: orNull(d.prop_min_days), prop_daily_loss: orNull(d.prop_daily_loss, 100),
+      prop_tz: d.prop_tz.trim() || null, prop_day_start: orNull(d.prop_day_start),
     }
     try {
       const saved = account ? await api.put<Account>(`/api/accounts/${account.id}`, body) : await api.post<Account>('/api/accounts', body)
@@ -105,6 +115,27 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
         {pctField('Макс. убыток за неделю', 'limit_week')}
         {pctField('Макс. убыток за квартал', 'limit_quarter')}
         {pctField('«Близко к лимиту» от', 'near_ratio', 'доля израсходованного лимита')}
+        <div className="span-4 sep" />
+        <div className="span-4"><b>Правила проп-фирмы</b> <span className="small muted">— если счёт проповый; пустые поля не проверяются. Скопируйте со страницы фирмы.</span></div>
+        <div className="field"><label>Дневной убыток, % от старта</label>
+          <div className="input-suffix"><input inputMode="decimal" value={d.prop_daily_loss} onChange={(e) => set({ prop_daily_loss: e.target.value })} placeholder="напр. 5" /><span>%</span></div>
+          <span className="help">с риском открытых позиций до стопов</span></div>
+        <div className="field"><label>Макс. убыток, % от старта</label>
+          <div className="input-suffix"><input inputMode="decimal" value={d.prop_max_loss} onChange={(e) => set({ prop_max_loss: e.target.value })} placeholder="напр. 10" /><span>%</span></div></div>
+        <div className="field"><label>Вид макс. убытка</label>
+          <select value={d.prop_max_loss_kind} onChange={(e) => set({ prop_max_loss_kind: e.target.value })}>
+            <option value="static">от стартового баланса</option>
+            <option value="trailing">плавающий за максимумом</option>
+            <option value="trailing_lock">плавающий до уровня старта</option>
+          </select></div>
+        <div className="field"><label>Цель по прибыли, %</label>
+          <div className="input-suffix"><input inputMode="decimal" value={d.prop_target} onChange={(e) => set({ prop_target: e.target.value })} placeholder="напр. 8" /><span>%</span></div></div>
+        <div className="field"><label>Мин. торговых дней</label><input inputMode="numeric" value={d.prop_min_days} onChange={(e) => set({ prop_min_days: e.target.value })} /></div>
+        <div className="field"><label>Часовой пояс дня фирмы</label><input value={d.prop_tz} onChange={(e) => set({ prop_tz: e.target.value })} placeholder="America/New_York" />
+          <span className="help">пусто — время этого компьютера</span></div>
+        <div className="field"><label>День начинается в</label>
+          <div className="input-suffix"><input inputMode="numeric" value={d.prop_day_start} onChange={(e) => set({ prop_day_start: e.target.value })} placeholder="0" /><span>ч</span></div>
+          <span className="help">17 — «день» с 17:00 до 17:00</span></div>
         <div className="span-4 sep" />
         {GRADES.map((g) => (
           <div className="field" key={g}>
@@ -177,6 +208,9 @@ export default function Portfolio() {
               </div>
             ))}
           </div>
+          {d.accounts.some((a) => a.prop && !a.archived) && (
+            <div className="grid grid-3" style={{ marginBottom: 16 }}>{d.accounts.filter((a) => a.prop && !a.archived).map((a) => <PropCard key={a.id} a={a} />)}</div>
+          )}
           <div className="card" style={{ padding: 0 }}>
             <table className="table">
               <thead>
@@ -221,7 +255,37 @@ export default function Portfolio() {
 }
 
 
-const FLOW_KIND = { deposit: 'Пополнение', withdrawal: 'Вывод', payout: 'Выплата (проп)' } as const
+const FLOW_KIND = { deposit: 'Пополнение', withdrawal: 'Вывод', payout: 'Выплата (проп)', correction: 'Корректировка' } as const
+const NEW_FLOW_KINDS = ['deposit', 'withdrawal', 'payout'] as const
+
+function PropMeter({ label, share, state, text }: { label: string; share: number | null | undefined; state: string; text: string }) {
+  return (
+    <div className="prop-row">
+      <span>{label}</span><span className={state === 'stop' ? 'neg' : state === 'near' ? 'warn' : state === 'done' ? 'pos' : ''}>{text}</span>
+      <div className={`prop-bar ${state}`}><span style={{ width: `${Math.max(0, Math.min(share ?? 0, 1)) * 100}%` }} /></div>
+    </div>
+  )
+}
+
+/** Где счёт стоит против правил проп-фирмы. */
+export function PropCard({ a }: { a: Account }) {
+  const p = a.prop
+  if (!p) return null
+  const c = a.base_currency
+  return (
+    <div className="card">
+      <div className="card-head"><h3>{a.name}</h3><span className="hint">правила проп-фирмы · баланс {money(p.balance, c)}</span></div>
+      {p.daily && <PropMeter label={`Дневной убыток (${p.daily.tz}, с ${p.daily.day_start}:00)`} share={p.daily.share} state={p.daily.state}
+        text={`${money(p.daily.used, c)} из ${money(p.daily.limit, c)} · осталось ${money(p.daily.left, c)}`} />}
+      {p.max_loss && <PropMeter label={`Макс. убыток · ${{ static: 'от старта', trailing: 'плавающий', trailing_lock: 'плавающий до старта' }[p.max_loss.kind]}`}
+        share={p.max_loss.share} state={p.max_loss.state}
+        text={`до дна ${money(p.max_loss.room, c)} · у стопов ${money(p.max_loss.room_at_stops, c)} · дно ${money(p.max_loss.floor, c)}`} />}
+      {p.target && <PropMeter label="Цель по прибыли" share={p.target.share} state={p.target.state}
+        text={`${money(p.target.made, c, { sign: true })} из ${money(p.target.amount, c)}`} />}
+      {p.days && <PropMeter label="Торговых дней" share={p.days.done / p.days.min} state={p.days.state} text={`${p.days.done} из ${p.days.min}`} />}
+    </div>
+  )
+}
 
 /** Движения средств (Payouts в Notion): меняют баланс и базу риска, но не считаются просадкой. */
 function CashFlowsModal({ account, onClose }: { account: Account; onClose: () => void }) {
@@ -246,13 +310,24 @@ function CashFlowsModal({ account, onClose }: { account: Account; onClose: () =>
     qc.invalidateQueries()
   }
   const total = (q.data ?? []).reduce((a, f) => a + f.amount, 0)
+  const [real, setReal] = useState('')
+  const reconcile = async () => {
+    try {
+      const r = await api.post<{ diff: number }>(`/api/accounts/${account.id}/reconcile`, { balance: Number(real.replace(/\s/g, '').replace(',', '.')), comment: 'Сверка с брокером' })
+      toast(r.diff ? 'ok' : 'warn', r.diff ? `Записана корректировка ${money(r.diff, account.base_currency, { sign: true })}` : 'Баланс совпадает — корректировка не нужна')
+      setReal('')
+      qc.invalidateQueries()
+    } catch (e) {
+      toast('error', (e as Error).message)
+    }
+  }
   return (
     <Modal title={`Движения средств — ${account.name}`} onClose={onClose} wide>
       <div className="form-grid" style={{ marginBottom: 12 }}>
         <div className="field"><label>Дата</label><input type="datetime-local" value={form.at} onChange={(e) => setForm({ ...form, at: e.target.value })} /></div>
         <div className="field"><label>Тип</label>
           <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as CashFlow['kind'] })}>
-            {Object.entries(FLOW_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {NEW_FLOW_KINDS.map((k) => <option key={k} value={k}>{FLOW_KIND[k]}</option>)}
           </select></div>
         <div className="field"><label>Сумма, {account.base_currency}</label><input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div>
         <div className="field"><label>Комментарий</label><input value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} /></div>
@@ -260,6 +335,12 @@ function CashFlowsModal({ account, onClose }: { account: Account; onClose: () =>
       <div className="row" style={{ marginBottom: 12 }}>
         <button className="btn btn-primary" onClick={add} disabled={!Number(form.amount.replace(',', '.'))}><Plus size={15} /> Добавить</button>
         <span className="small muted">Пополнения увеличивают, выводы и выплаты уменьшают баланс и базу для риска %. Просадкой не считаются.</span>
+      </div>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <span className="small">Баланс у брокера:</span>
+        <input inputMode="decimal" style={{ width: 160 }} value={real} onChange={(e) => setReal(e.target.value)} placeholder={String(Math.round(account.balance * 100) / 100)} />
+        <button className="btn btn-sm" onClick={reconcile} disabled={!real.trim()}>Сверить</button>
+        <span className="small muted">разница запишется корректировкой с комментарием — история сделок не меняется</span>
       </div>
       {(q.data ?? []).length === 0 ? <div className="muted">Операций пока нет</div> : (
         <table className="table">

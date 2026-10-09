@@ -1,9 +1,10 @@
+import dayjs from 'dayjs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Save, Share2, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, FileDown, Save, Share2, ShieldCheck, Trash2 } from 'lucide-react'
 import TradeCardModal from '../components/TradeCard'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, ApiError } from '../api'
+import { api, ApiError, downloadUrl } from '../api'
 import InstrumentPicker from '../components/InstrumentPicker'
 import Lightbox from '../components/Lightbox'
 import MediaGallery, { uploadPending, type PendingItem } from '../components/MediaGallery'
@@ -12,6 +13,7 @@ import RichEditor from '../components/RichEditor'
 import { DIRECTION_RU, FX_SOURCE_RU, fmtDate, fmtDuration, money, num, pct, rMult, STATUS_RU, toLocalInput } from '../format'
 import { useLive } from '../live'
 import TradeChart from '../components/TradeChart'
+import TradePassport from '../components/TradePassport'
 import { useAccounts, useApp, useAttrs, useCurrentAccount, useToast } from '../store'
 import type { Account, Currency, DictItem, Direction, Grade, Instrument, Note, Trade, TradeStatus } from '../types'
 
@@ -38,6 +40,10 @@ interface FormState {
   commission: string
   plan_followed: boolean | null
   checklist: Record<string, boolean>
+  manage_checklist: Record<string, boolean>
+  reasons: Record<string, string>
+  best_price: string
+  worst_price: string
   comment: string
   tags: string[]
   note_ids: number[]
@@ -68,7 +74,7 @@ function emptyForm(acc: Account | null): FormState {
   return {
     account_id: acc?.id ?? null, instrument: null, direction: 'long', entry_at: toLocalInput(new Date()), exit_at: '',
     setup: '', grade: null, risk_pct: '', currency: acc?.base_currency ?? 'RUB', fx_rate_manual: '', entry_price: '',
-    exit_price: '', stop_loss: '', take_profit: '', volume: '', leverage: '', pnl: '', commission: '', plan_followed: true, checklist: {}, comment: '', tags: [], note_ids: [],
+    exit_price: '', stop_loss: '', take_profit: '', volume: '', leverage: '', pnl: '', commission: '', plan_followed: true, checklist: {}, manage_checklist: {}, reasons: {}, best_price: '', worst_price: '', comment: '', tags: [], note_ids: [],
     status: 'closed', result_mode: 'money', result_r: '', timeframe: '', style: '', executions: [], review_html: '',
   }
 }
@@ -79,7 +85,8 @@ function fromTrade(t: Trade): FormState {
     exit_at: toLocalInput(t.exit_at), setup: t.setup ?? '', grade: t.grade, risk_pct: s(+(t.risk_pct * 100).toFixed(6)),
     currency: t.currency, fx_rate_manual: s(t.fx_rate_manual), entry_price: s(t.entry_price), exit_price: s(t.exit_price),
     stop_loss: s(t.stop_loss), take_profit: s(t.take_profit), volume: s(t.volume), leverage: s(t.leverage), pnl: s(t.pnl), commission: s(t.commission || null),
-    plan_followed: t.plan_followed, checklist: t.checklist ?? {}, comment: t.comment ?? '', tags: t.tags, note_ids: t.notes.map((x) => x.id),
+    plan_followed: t.plan_followed, checklist: t.checklist ?? {}, manage_checklist: t.manage_checklist ?? {}, reasons: t.checklist_reasons ?? {},
+    best_price: s(t.best_price), worst_price: s(t.worst_price), comment: t.comment ?? '', tags: t.tags, note_ids: t.notes.map((x) => x.id),
     status: t.status, result_mode: t.result_r !== null ? 'r' : 'money', result_r: s(t.result_r),
     timeframe: t.timeframe ?? '', style: t.style ?? '', executions: t.executions, review_html: t.review_html ?? '',
   }
@@ -118,6 +125,7 @@ export default function TradeForm() {
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
   const [lightbox, setLightbox] = useState<number | null>(null)
+  const [riskMoney, setRiskMoney] = useState<string | null>(null)
   const [cbr, setCbr] = useState<{ rate: number; source: string; warning: string | null } | null>(null)
 
   useEffect(() => {
@@ -180,13 +188,23 @@ export default function TradeForm() {
   const pricePnl = entry !== null && exit !== null && vol !== null ? (exit - entry) * vol * (f.direction === 'long' ? 1 : -1) : null
 
   // Чек-лист входа: общие правила + правила выбранного сетапа
-  const setupRules = (setups.data ?? []).find((x) => x.name === f.setup.trim())?.rules ?? []
+  const setupItem = (setups.data ?? []).find((x) => x.name === f.setup.trim())
+  const setupRules = setupItem?.rules ?? []
+  const manageRules = setupItem?.manage_rules ?? []
   const rules = [...new Set([...(settings.data?.common_rules ?? []), ...setupRules])]
   const checked = rules.filter((x) => f.checklist[x]).length
+  const showManage = f.status === 'closed' && manageRules.length > 0
+  const allMet = (cl: Record<string, boolean>, ml: Record<string, boolean>) => rules.every((x) => cl[x]) && (!showManage || manageRules.every((x) => ml[x]))
   const toggleRule = (rule: string) => {
     const next = { ...f.checklist, [rule]: !f.checklist[rule] }
-    set({ checklist: next, plan_followed: rules.every((x) => next[x]) })
+    set({ checklist: next, plan_followed: allMet(next, f.manage_checklist) })
   }
+  const toggleManage = (rule: string) => {
+    const next = { ...f.manage_checklist, [rule]: !f.manage_checklist[rule] }
+    set({ manage_checklist: next, plan_followed: allMet(f.checklist, next) })
+  }
+  const unmet = [...rules.filter((x) => !f.checklist[x]), ...(showManage ? manageRules.filter((x) => !f.manage_checklist[x]) : [])]
+  const plannedRr = entry !== null && stop !== null && n(f.take_profit) !== null && entry !== stop ? Math.abs(n(f.take_profit)! - entry) / Math.abs(entry - stop) : null
   const stopDist = entry !== null && stop !== null ? Math.abs(entry - stop) : null
   const liveItem = tradeId !== null ? live.byTrade.get(tradeId) : undefined
   const rMode = f.result_mode === 'r'
@@ -223,6 +241,9 @@ export default function TradeForm() {
       entry_price: entry, exit_price: exit, stop_loss: stop, volume: vol, leverage: n(f.leverage), pnl: n(f.pnl) ?? 0, commission: n(f.commission) ?? 0,
       plan_followed: f.plan_followed, comment: f.comment || null, tags: f.tags, note_ids: f.note_ids,
       take_profit: n(f.take_profit), checklist: rules.length ? Object.fromEntries(rules.map((x) => [x, Boolean(f.checklist[x])])) : null,
+      manage_checklist: showManage ? Object.fromEntries(manageRules.map((x) => [x, Boolean(f.manage_checklist[x])])) : null,
+      checklist_reasons: Object.fromEntries(unmet.filter((x) => f.reasons[x]?.trim()).map((x) => [x, f.reasons[x].trim()])),
+      best_price: n(f.best_price), worst_price: n(f.worst_price),
       status: f.status, result_r: rMode ? resultR : null, timeframe: f.timeframe || null, style: f.style || null,
       executions: f.executions, review_html: f.review_html,
     }
@@ -289,6 +310,9 @@ export default function TradeForm() {
           {tradeId !== null && <button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Удалить</button>}
           {trade.data && (
             <button type="button" className="btn" onClick={() => setCardOpen(true)} title="Карточка для «поделиться», как у бирж"><Share2 size={15} /> Карточка</button>
+          )}
+          {trade.data && (
+            <a className="btn" href={downloadUrl('/api/share/trades', { ids: String(trade.data.id) })} title="HTML-файл со скриншотами, без денег: только R, % риска и текст"><FileDown size={15} /> Поделиться</a>
           )}
           {tradeId !== null && activeAccounts.length > 1 && (
             <button type="button" className="btn" onClick={() => setCopyOpen(true)} title="Copy Trade: та же сделка на другом счёте"><Copy size={15} /> На другой счёт</button>
@@ -382,6 +406,11 @@ export default function TradeForm() {
               <div className="field">
                 <label>Риск, % от депозита</label>
                 <div className="input-suffix"><input inputMode="decimal" value={f.risk_pct} onChange={(e) => set({ risk_pct: e.target.value })} /><span>%</span></div>
+                <div className="input-suffix" title="Риск суммой — пересчитается в % от баланса перед сделкой">
+                  <input inputMode="decimal" value={riskMoney ?? (riskBase !== null ? String(Math.round(riskBase * 100) / 100) : '')} placeholder="или суммой"
+                    onFocus={() => setRiskMoney(riskBase !== null ? String(Math.round(riskBase * 100) / 100) : '')} onBlur={() => setRiskMoney(null)}
+                    onChange={(e) => { setRiskMoney(e.target.value); const v = n(e.target.value); if (v !== null && depositBefore) set({ risk_pct: String(+((v / depositBefore) * 100).toFixed(4)) }) }} />
+                  <span>{base}</span></div>
                 {mismatch && <span className="err">Риск не соответствует оценке {f.grade} ({pct(expected, 1)})</span>}
               </div>
               <div className="field">
@@ -411,6 +440,7 @@ export default function TradeForm() {
               <div className="field">
                 <label>Тейк-профит</label>
                 <input inputMode="decimal" value={f.take_profit} onChange={(e) => set({ take_profit: e.target.value })} />
+                {plannedRr !== null && <span className="help">RR план {num(plannedRr, 2)}</span>}
               </div>
               <div className="field">
                 <label>Цена выхода</label>
@@ -450,6 +480,13 @@ export default function TradeForm() {
                 <label>Комиссия, {f.currency}</label>
                 <input inputMode="decimal" value={f.commission} onChange={(e) => set({ commission: e.target.value })} placeholder="0" />
               </div>
+              {f.status === 'closed' && <>
+                <div className="field"><label title="Лучшая цена за время сделки (MFE)">Лучшая цена</label>
+                  <input inputMode="decimal" value={f.best_price} onChange={(e) => set({ best_price: e.target.value })} placeholder="необязательно" /></div>
+                <div className="field"><label title="Худшая цена за время сделки (MAE)">Худшая цена</label>
+                  <input inputMode="decimal" value={f.worst_price} onChange={(e) => set({ worst_price: e.target.value })} placeholder="необязательно" />
+                  <span className="help">пусто — посчитаются по свечам Мосбиржи</span></div>
+              </>}
               <div className="field">
                 <label>Соблюдение плана</label>
                 <div className="seg">
@@ -471,6 +508,25 @@ export default function TradeForm() {
                         <span>{x}</span>
                         {setupRules.includes(x) && <span className="muted small">· {f.setup}</span>}
                       </label>
+                    ))}
+                  </div>
+                )}
+                {showManage && <>
+                  <label style={{ marginTop: 8 }}>Сопровождение позиции <span className="muted">— отмечается при закрытии{setupItem?.version ? ` · правила v${trade.data?.setup_version ?? setupItem.version}` : ''}</span></label>
+                  <div className="checklist">
+                    {manageRules.map((x) => (
+                      <label key={x} className={`check-item ${f.manage_checklist[x] ? 'on' : ''}`}>
+                        <input type="checkbox" checked={Boolean(f.manage_checklist[x])} onChange={() => toggleManage(x)} /><span>{x}</span>
+                      </label>
+                    ))}
+                  </div>
+                </>}
+                {unmet.length > 0 && (rules.length > 0 || showManage) && (
+                  <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+                    <span className="help">Почему не выполнено — журнал ничего не запрещает, но запомнит причину и посчитает, во что она обошлась:</span>
+                    {unmet.map((x) => (
+                      <div key={x} className="row"><span className="small nowrap" style={{ minWidth: 0, maxWidth: '40%', overflow: 'hidden', textOverflow: 'ellipsis' }}>✗ {x}</span>
+                        <input className="grow" value={f.reasons[x] ?? ''} placeholder="причина" onChange={(e) => set({ reasons: { ...f.reasons, [x]: e.target.value } })} /></div>
                     ))}
                   </div>
                 )}
@@ -513,6 +569,8 @@ export default function TradeForm() {
               </div>
             </div>
           </div>
+          {trade.data && <TradePassport trade={trade.data} />}
+          {trade.data && <PositionCard trade={trade.data} />}
           {trade.data && trade.data.instrument && <TradeChart trade={trade.data} />}
           <div className="card">
             <div className="card-head"><h3>Скриншоты</h3><span className="hint">вход, выход, старший ТФ…</span></div>
@@ -650,5 +708,49 @@ function CopyModal({ trade, accounts, onClose, onDone }: {
         </div>
       </div>
     </Modal>
+  )
+}
+
+/** Открытая позиция: «Безубыток» (стоп на входе — дневной лимит её больше не считает) и обновления с датой. */
+function PositionCard({ trade }: { trade: Trade }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [text, setText] = useState('')
+  const call = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn()
+      qc.invalidateQueries()
+    } catch (e) {
+      toast('error', (e as Error).message)
+    }
+  }
+  if (trade.status !== 'open' && !trade.updates.length && !trade.breakeven_at) return null
+  return (
+    <div className="card">
+      <div className="card-head"><h3>{trade.status === 'open' ? 'Позиция' : 'Ход сделки'}</h3>
+        {trade.breakeven_at && <span className="badge badge-warn">стоп в безубытке с {dayjs(trade.breakeven_at).format('DD.MM HH:mm')}</span>}
+        {trade.status === 'open' && (
+          <div className="right">
+            <button type="button" className={`btn btn-sm ${trade.breakeven_at ? '' : 'btn-primary'}`}
+              onClick={() => call(() => api.post(`/api/trades/${trade.id}/breakeven`, undefined, { on: !trade.breakeven_at }))}
+              title="Стоп перенесён на вход: позиция больше не может потерять риск, дневной лимит её не считает. R считается от исходного стопа.">
+              <ShieldCheck size={13} /> {trade.breakeven_at ? 'Отменить безубыток' : 'Безубыток'}
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="updates-list">
+        {trade.updates.map((u) => (
+          <div key={u.id} className="u"><time>{dayjs(u.at).format('DD.MM HH:mm')}</time><span className="grow">{u.text}</span>
+            <button type="button" className="icon-btn" title="Удалить" onClick={() => confirm('Удалить запись?') && call(() => api.del(`/api/trades/updates/${u.id}`))}><Trash2 size={12} /></button></div>
+        ))}
+        {!trade.updates.length && <span className="small muted">Пишите, что происходит с позицией: перенос стопа, частичная фиксация, новости. Скриншоты — в «Скриншоты».</span>}
+      </div>
+      <div className="row" style={{ marginTop: 10 }}>
+        <input className="grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="Обновление: что изменилось"
+          onKeyDown={(e) => { if (e.key === 'Enter' && text.trim()) { e.preventDefault(); call(() => api.post(`/api/trades/${trade.id}/updates`, { text })).then(() => setText('')) } }} />
+        <button type="button" className="btn btn-sm" disabled={!text.trim()} onClick={() => call(() => api.post(`/api/trades/${trade.id}/updates`, { text })).then(() => setText(''))}>Добавить</button>
+      </div>
+    </div>
   )
 }

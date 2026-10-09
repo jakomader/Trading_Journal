@@ -92,6 +92,8 @@ function DictEditor({ path, title, withColor, withDescription, withRules, withKi
                 <div className="stack grow" style={{ gap: 6 }}>
                   <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
                   {withDescription && <input value={editing.description ?? ''} placeholder="Описание" onChange={(e) => setEditing({ ...editing, description: e.target.value })} />}
+                  {withRules && <textarea rows={2} value={(editing.manage_rules ?? []).join('\n')} placeholder={'Правила сопровождения — отмечаются при закрытии\nНапр.: Не двигать стоп против позиции'}
+                    onChange={(e) => setEditing({ ...editing, manage_rules: e.target.value.split('\n') })} />}
                   {withRules && <textarea rows={3} value={(editing.rules ?? []).join('\n')} placeholder={'Правила чек-листа — по одному в строке\nНапр.: Пробой на объёме'}
                     onChange={(e) => setEditing({ ...editing, rules: e.target.value.split('\n') })} />}
                   {withKind && (
@@ -102,7 +104,7 @@ function DictEditor({ path, title, withColor, withDescription, withRules, withKi
                     </div>
                   )}
                 </div>
-                <button className="btn btn-sm btn-primary" onClick={() => call(() => api.put(`/api/${path}/${x.id}`, { ...editing, rules: editing.rules?.filter((v) => v.trim()) })).then(() => setEditing(null))}>OK</button>
+                <button className="btn btn-sm btn-primary" onClick={() => call(() => api.put(`/api/${path}/${x.id}`, { ...editing, rules: editing.rules?.filter((v) => v.trim()), manage_rules: editing.manage_rules?.filter((v) => v.trim()) })).then(() => setEditing(null))}>OK</button>
               </>
             ) : (
               <>
@@ -111,6 +113,8 @@ function DictEditor({ path, title, withColor, withDescription, withRules, withKi
                   <div>{withColor ? `#${x.name}` : x.name}{withKind && x.kind && <span className={`badge ${x.kind === 'mistake' ? 'badge-neg' : 'badge-warn'}`} style={{ marginLeft: 6 }}>{KIND_RU[x.kind]}</span>}</div>
                   {x.description && <div className="small muted">{x.description}</div>}
                   {withRules && (x.rules ?? []).length > 0 && <div className="small muted">✓ {x.rules!.join(' · ')}</div>}
+                  {withRules && (x.manage_rules ?? []).length > 0 && <div className="small muted">↻ {x.manage_rules!.join(' · ')}</div>}
+                  {withRules && (x.version ?? 1) > 1 && <div className="small muted" title={(x.history ?? []).map((h) => `v${h.version} до ${h.until.slice(0, 10)}: ${h.rules.join(', ')}`).join('\n')}>правила v{x.version} · прежних версий {x.history?.length}</div>}
                 </div>
                 <span className="small muted">{x.usage}</span>
                 <button className="icon-btn" onClick={() => setEditing(x)} title="Изменить"><Pencil size={13} /></button>

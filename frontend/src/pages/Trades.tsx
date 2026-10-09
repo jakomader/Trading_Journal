@@ -124,6 +124,7 @@ export default function Trades() {
           )}
           <a className="btn" href={downloadUrl('/api/export/xlsx', params)}><Download size={15} /> Excel</a>
           <a className="btn" href={downloadUrl('/api/export/csv', params)}><Download size={15} /> CSV</a>
+          <a className="btn" href={downloadUrl('/api/share/trades', params)} title="Сделки по фильтрам одним HTML-файлом со скриншотами — без денег: только R, % риска и текст"><Share2 size={15} /> Поделиться</a>
         </div>
       </div>
       <FiltersBar />

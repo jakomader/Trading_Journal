@@ -168,6 +168,7 @@ export default function NoteEditor() {
   const [bias, setBias] = useState<Bias | null>(null)
   const [instrument, setInstrument] = useState<Instrument | null>(null)
   const [archived, setArchived] = useState(false)
+  const [voidReason, setVoidReason] = useState('')
 
   useEffect(() => {
     if (note.data) {
@@ -181,6 +182,7 @@ export default function NoteEditor() {
       setBias(note.data.bias)
       setInstrument(note.data.instrument)
       setArchived(note.data.archived)
+      setVoidReason(note.data.void_reason ?? '')
     }
   }, [note.data])
 
@@ -203,7 +205,7 @@ export default function NoteEditor() {
     try {
       const body = {
         type, title, period_start: kind ? from : null, period_end: kind ? to : null, content_html: html, tags: noteTags,
-        trade_ids: tradeIds, bias: isPlan ? bias : null, instrument_id: isPlan ? instrument?.id ?? null : null, archived,
+        trade_ids: tradeIds, bias: isPlan ? bias : null, instrument_id: isPlan ? instrument?.id ?? null : null, archived, void_reason: isPlan ? voidReason || null : null,
       }
       const saved = noteId === null ? await api.post<Note>('/api/notes', body) : await api.put<Note>(`/api/notes/${noteId}`, body)
       qc.invalidateQueries({ queryKey: ['notes'] })
@@ -285,6 +287,28 @@ export default function NoteEditor() {
                   <label>Инструмент</label>
                   <InstrumentPicker value={instrument} onChange={setInstrument} />
                 </div>
+                <div className="field">
+                  <label>Аннулирован</label>
+                  <input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="рынок пошёл против — почему (пусто — план в силе)" />
+                </div>
+                {note.data?.plan && (
+                  <div className="field">
+                    <label>Сделки по плану</label>
+                    <div className="kv">
+                      <span>Закрыто</span><span>{note.data.plan.closed.trades} · <b className={note.data.plan.closed.sum_r >= 0 ? 'pos' : 'neg'}>{rMult(note.data.plan.closed.sum_r)}</b></span>
+                      {(note.data.plan.with.trades > 0 || note.data.plan.against.trades > 0) && <>
+                        <span>По нарративу</span><span>{note.data.plan.with.trades} · <span className={note.data.plan.with.sum_r >= 0 ? 'pos' : 'neg'}>{rMult(note.data.plan.with.sum_r)}</span></span>
+                        <span>Против нарратива</span><span>{note.data.plan.against.trades} · <span className={note.data.plan.against.sum_r >= 0 ? 'pos' : 'neg'}>{rMult(note.data.plan.against.sum_r)}</span></span>
+                      </>}
+                    </div>
+                    <div className="stack" style={{ gap: 2, marginTop: 6 }}>{note.data.plan.trades.map((t) => (
+                      <a key={t.id} className="small" href={`/trades/${t.id}`}>{t.label} · {t.direction === 'long' ? 'лонг' : 'шорт'}
+                        {t.r !== null ? <span className={t.r >= 0 ? ' pos' : ' neg'}> {rMult(t.r)}</span> : <span className="muted"> · {t.status === 'open' ? 'открыта' : 'пропущена'}</span>}
+                        {t.side && <span className="muted"> · {t.side === 'with' ? 'по плану' : 'против'}</span>}</a>
+                    ))}</div>
+                    <span className="help">Стоило ли следовать плану: итог сделок, взятых по нарративу, против взятых вопреки ему.</span>
+                  </div>
+                )}
               </>
             )}
             <div className="field">

@@ -12,6 +12,9 @@ import Limits from './pages/Limits'
 import NoteEditor from './pages/NoteEditor'
 import Notes from './pages/Notes'
 import Portfolio from './pages/Portfolio'
+import Reports, { ReportPage } from './pages/Reports'
+import Cards, { CardPage } from './pages/Cards'
+import SearchAll from './pages/SearchAll'
 import SettingsPage from './pages/Settings'
 import Stats from './pages/Stats'
 import TradeForm from './pages/TradeForm'
@@ -60,6 +63,11 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="notes/new" element={<NoteEditor />} />
                 <Route path="notes/:id" element={<NoteEditor />} />
                 <Route path="portfolio" element={<Portfolio />} />
+                <Route path="reports" element={<Reports />} />
+                <Route path="reports/:kind/:start" element={<ReportPage />} />
+                <Route path="cards" element={<Cards />} />
+                <Route path="cards/:kind/:start" element={<CardPage />} />
+                <Route path="search" element={<SearchAll />} />
                 <Route path="import" element={<ImportExport />} />
                 <Route path="settings" element={<SettingsPage />} />
               </Route>
