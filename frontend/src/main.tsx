@@ -26,6 +26,7 @@ import FinSettings from './pages/fin/FinSettings'
 import Investments from './pages/fin/Investments'
 import Operations from './pages/fin/Operations'
 import Periods from './pages/fin/Periods'
+import ThreeFloors from './components/fin/ThreeFloors'
 import RecurringPage from './pages/fin/Recurring'
 import Wallets from './pages/fin/Wallets'
 import { AppProvider, ToastProvider } from './store'
@@ -50,6 +51,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="fin/debts" element={<Debts />} />
                 <Route path="fin/investments" element={<Investments />} />
                 <Route path="fin/periods" element={<Periods />} />
+                <Route path="fin/floors" element={<ThreeFloors />} />
                 <Route path="fin/settings" element={<FinSettings />} />
                 <Route path="trading" element={<Dashboard />} />
                 <Route path="trades" element={<Trades />} />

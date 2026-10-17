@@ -763,27 +763,41 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .search-hit { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .search-hit mark { background: var(--accent-soft); color: var(--text); border-radius: 3px; padding: 0 2px; }
 
-/* --- Три этажа денег ------------------------------------------------------------------------------- */
-.tf-house { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
-.tf-roof { width: 100%; height: 34px; display: block; margin-bottom: -2px; }
+/* --- Три этажа денег: резервуары ------------------------------------------------------------------- */
+.tf-house { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 14px; }
+.tf-roof { width: 100%; height: 40px; display: block; margin-bottom: -4px; }
 .tf-roof polygon { fill: var(--text); opacity: .85; }
-.tf-floor { position: relative; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-2); min-height: 92px; }
-.tf-fill { position: absolute; inset: 0 auto 0 0; transition: width .9s cubic-bezier(.2, .8, .2, 1); }
-.tf-floor.f1 .tf-fill { background: color-mix(in srgb, var(--s3) 28%, transparent); border-right: 2px solid var(--s3); }
-.tf-floor.f2 .tf-fill { background: color-mix(in srgb, var(--s1) 26%, transparent); border-right: 2px solid var(--s1); }
-.tf-floor.done .tf-fill { border-right: 0; }
-.tf-floor.f3 { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 40%, #0b1020), #101a33); border-color: transparent; }
-.tf-floor.f3 .tf-title, .tf-floor.f3 .tf-value { color: #f1f3f8; }
-.tf-floor.f3 .tf-sub, .tf-floor.f3 .tf-detail { color: rgba(241, 243, 248, .7); }
-.tf-floor.building { box-shadow: 0 0 0 2px var(--accent); }
-.tf-body { position: relative; display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
-.tf-left { flex: 1; min-width: 0; }
-.tf-title { font-size: 22px; font-weight: 800; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.tf-n { font-variant-numeric: tabular-nums; opacity: .9; }
-.tf-sub { color: var(--text-2); font-size: 13px; margin-top: 2px; }
-.tf-right { text-align: right; }
-.tf-value { font-size: 20px; font-weight: 800; white-space: nowrap; }
-.tf-detail { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.tf-building { position: relative; }
+.tf-now-label { position: absolute; z-index: 3; top: -9px; right: 18px; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--on-accent); background: var(--accent); padding: 2px 9px; border-radius: 99px; }
+.tf-building .tank-glass { box-shadow: 0 0 0 2px var(--accent), inset 0 0 0 1px rgba(255,255,255,.04); }
 .tf-done { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--pos); background: var(--pos-soft); padding: 2px 8px; border-radius: 99px; }
-.tf-now { font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 99px; }
-@media (max-width: 700px) { .tf-body { flex-direction: column; align-items: flex-start; } .tf-right { text-align: left; } .tf-title { font-size: 18px; } }
+.tank { --liq: var(--s3); }
+.tank.f2 { --liq: var(--s1); }
+.tank.f3 { --liq: #4f6bd8; }
+.tank-glass { position: relative; height: 150px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border-strong);
+  background: linear-gradient(90deg, rgba(255,255,255,.035), transparent 18%, transparent 82%, rgba(255,255,255,.035)), var(--surface-2); }
+.tank-glass::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.07), transparent 30%), linear-gradient(90deg, transparent 6%, rgba(255,255,255,.06) 7%, transparent 10%); }
+.tank-liquid { position: absolute; left: 0; right: 0; bottom: 0; transition: top 1.6s cubic-bezier(.2, .8, .2, 1);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--liq) 70%, transparent), color-mix(in srgb, var(--liq) 40%, #000 0%) 140%); }
+.tank.f3 .tank-liquid { background: linear-gradient(180deg, color-mix(in srgb, var(--liq) 75%, transparent), #142046); }
+.tank-wave { position: absolute; left: 0; top: -12px; width: 200%; height: 24px; }
+.tank-wave path { fill: color-mix(in srgb, var(--liq) 70%, transparent); }
+.tank-wave.a { animation: tank-drift 7s linear infinite; }
+.tank-wave.b { top: -9px; opacity: .55; animation: tank-drift 11s linear infinite reverse; }
+@keyframes tank-drift { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.bubble { position: absolute; bottom: -8px; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.35); animation: tank-bubble 4s ease-in infinite; }
+@keyframes tank-bubble { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: .8; } 100% { transform: translateY(-140px) scale(1.1); opacity: 0; } }
+.tank-mark { position: absolute; right: 12px; transform: translateY(50%); font-size: 10px; color: var(--muted); padding-right: 22px; z-index: 1; }
+.tank-mark::after { content: ''; position: absolute; right: 0; top: 50%; width: 16px; border-top: 1px dashed var(--border-strong); }
+.tank-text { position: absolute; inset: 0; padding: 14px 18px; display: flex; flex-direction: column; z-index: 2; }
+.tank-title { font-size: 22px; font-weight: 800; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; text-shadow: 0 0 10px color-mix(in srgb, var(--bg) 70%, transparent); }
+.tank-n { font-variant-numeric: tabular-nums; opacity: .9; }
+.tank-sub { color: var(--text-2); font-size: 13px; margin-top: 2px; }
+.tank-bottom { margin-top: auto; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.tank-value { font-size: 22px; font-weight: 800; text-shadow: 0 0 10px color-mix(in srgb, var(--bg) 70%, transparent); }
+.tank-detail { color: var(--text-2); font-size: 12px; }
+.tank-level { position: absolute; right: 70px; top: 12px; z-index: 2; font-size: 30px; font-weight: 800; opacity: .9; }
+@media (max-width: 700px) { .tank-glass { height: 170px; } .tank-title { font-size: 18px; } .tank-level { font-size: 22px; right: 16px; top: auto; bottom: 12px; } .tank-mark { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tank-wave, .bubble { animation: none !important; } .bubble { display: none; } .tank-liquid { transition: none; } }

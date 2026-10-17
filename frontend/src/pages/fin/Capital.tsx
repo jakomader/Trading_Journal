@@ -5,7 +5,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api'
 import { axisStyle, baseOption, ChartCard, EChart, useChartTokens } from '../../charts/EChart'
 import GoalPath from '../../components/fin/GoalPath'
-import ThreeFloors from '../../components/fin/ThreeFloors'
 import OperationModal from '../../components/fin/OperationModal'
 import { Empty, Loading, Stat } from '../../components/ui'
 import { PERIOD_RU, useRefreshFin, WALLET_KIND_RU } from '../../finStore'
@@ -231,7 +230,6 @@ export default function Capital() {
                 foot={<Link to="/trading">дашборд трейдинга →</Link>} />
               <Stat big label="Норма сбережений" value={pct(o.savings_rate, 1)} foot={`накоплено ${money(o.net_savings)} с ${fmtDate(o.start)}`} />
             </div>
-            <ThreeFloors o={o} />
             <GoalPath />
             <CapitalChart />
             <MonthsChart months={o.months} />
