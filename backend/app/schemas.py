@@ -126,6 +126,8 @@ class SettingsIn(BaseModel):
     fin_goal_quarter: float | None = None
     fin_goal_year: float | None = None
     fin_budget_near: float | None = Field(default=None, gt=0, le=1)
+    fin_floor1_months: int | None = Field(default=None, ge=1, le=600)
+    fin_floor2_usd: float | None = Field(default=None, gt=0)
     common_rules: list[str] | None = None
 
 
