@@ -33,22 +33,37 @@ const wave = (amp: number, len: number) => {
 }
 const WAVE_A = wave(7, 500)
 const WAVE_B = wave(5, 333)
+const POUR_MS = 1800 // сколько льётся один резервуар
+const STAGGER = 700 // следующий этаж начинает наливаться через
 
 /** Резервуар: стеклянная ёмкость, жидкость до уровня, волна на поверхности, пузырьки, шкала. */
-function Tank({ f }: { f: Floor }) {
-  const lv = Math.max(0, Math.min(f.level, 1))
+function Tank({ f, delay }: { f: Floor; delay: number }) {
+  const target = Math.max(0, Math.min(f.level, 1))
+  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  // при открытии резервуар пуст: через delay сверху бьёт струя и наливает до уровня
+  const [lv, setLv] = useState(reduce ? target : 0)
+  const [pouring, setPouring] = useState(false)
+  useEffect(() => {
+    if (reduce) { setLv(target); return }
+    const t1 = setTimeout(() => { setPouring(target > 0); setLv(target) }, delay)
+    const t2 = setTimeout(() => setPouring(false), delay + POUR_MS)
+    return () => { clearTimeout(t1); clearTimeout(t2) }
+  }, [target, delay, reduce])
   const top = 100 - lv * 100 // % сверху, где поверхность
   return (
     <div className={`tank ${f.cls} ${f.done ? 'done' : ''}`}>
       <div className="tank-glass">
-        <div className="tank-liquid" style={{ top: `${top}%` }}>
+        <div className={`tank-stream ${pouring ? 'on' : ''}`} />
+        <div className="tank-liquid" style={{ top: `${top}%`, transitionDuration: `${POUR_MS}ms` }}>
           {lv > 0 && lv < 1 && <>
             <svg className="tank-wave a" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d={WAVE_A} /></svg>
             <svg className="tank-wave b" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d={WAVE_B} /></svg>
           </>}
-          {lv > 0.08 && Array.from({ length: 7 }, (_, i) => (
-            <i key={i} className="bubble" style={{ left: `${8 + i * 13}%`, animationDelay: `${(i * 0.9) % 4}s`, animationDuration: `${3.2 + (i % 3)}s` }} />
-          ))}
+          {lv > 0.08 && (
+            <div className="tank-bubbles">{Array.from({ length: 7 }, (_, i) => (
+              <i key={i} className="bubble" style={{ left: `${8 + i * 13}%`, animationDelay: `${(i * 0.9) % 4}s`, animationDuration: `${3.2 + (i % 3)}s` }} />
+            ))}</div>
+          )}
         </div>
         {[25, 50, 75].map((m) => <span key={m} className="tank-mark" style={{ bottom: `${m}%` }}>{m}%</span>)}
         <div className="tank-text">
@@ -60,7 +75,7 @@ function Tank({ f }: { f: Floor }) {
             <span className="tank-detail">{f.detail}</span>
           </div>
         </div>
-        <div className="tank-level num">{pct(lv, 0)}</div>
+        <div className="tank-level num">{pct(target, 0)}</div>
       </div>
     </div>
   )
@@ -128,10 +143,10 @@ export default function ThreeFloors() {
       )}
       <div className="tf-house">
         <svg className="tf-roof" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,10 50,0 100,10" /></svg>
-        {floors.map((f) => (
+        {floors.map((f, i) => (
           <div key={f.n} className={building === f.n ? 'tf-building' : undefined}>
             {building === f.n && !f.done && <div className="tf-now-label">строится сейчас</div>}
-            <Tank f={f} />
+            <Tank f={f} delay={250 + (floors.length - 1 - i) * STAGGER} />
           </div>
         ))}
       </div>
