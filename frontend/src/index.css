@@ -765,8 +765,14 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 /* --- Три этажа денег: резервуары ------------------------------------------------------------------- */
 .tf-house { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 14px; }
-.tf-roof { width: 100%; height: 40px; display: block; margin-bottom: -4px; }
-.tf-roof polygon { fill: var(--text); opacity: .85; }
+.tf-roof { width: calc(100% + 28px); margin: 0 -14px -6px; height: 84px; display: block; }
+.tf-roof .roof-top { stop-color: color-mix(in srgb, var(--text-2) 55%, var(--surface-3)); }
+.tf-roof .roof-bottom { stop-color: color-mix(in srgb, var(--text-2) 25%, var(--surface-2)); }
+.tf-roof .roof-tiles line { stroke: var(--bg); stroke-opacity: .35; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.tf-roof .roof-edge { fill: none; stroke: color-mix(in srgb, var(--text) 70%, transparent); stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.tf-roof .roof-eaves { fill: color-mix(in srgb, var(--text) 75%, var(--bg)); }
+.tf-roof .roof-chimney { fill: color-mix(in srgb, var(--text-2) 35%, var(--surface-3)); }
+.tf-roof .roof-chimney-cap { fill: color-mix(in srgb, var(--text) 60%, var(--bg)); }
 .tf-building { position: relative; }
 .tf-now-label { position: absolute; z-index: 3; top: -9px; right: 18px; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
   color: var(--on-accent); background: var(--accent); padding: 2px 9px; border-radius: 99px; }
@@ -779,14 +785,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
   background: linear-gradient(90deg, rgba(255,255,255,.035), transparent 18%, transparent 82%, rgba(255,255,255,.035)), var(--surface-2); }
 .tank-glass::after { content: ''; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(255,255,255,.07), transparent 30%), linear-gradient(90deg, transparent 6%, rgba(255,255,255,.06) 7%, transparent 10%); }
-.tank-liquid { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; transition: top 1.8s cubic-bezier(.33, .1, .25, 1);
+.tank-liquid { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--liq) 70%, transparent), color-mix(in srgb, var(--liq) 40%, #000 0%) 140%); }
 .tank.f3 .tank-liquid { background: linear-gradient(180deg, color-mix(in srgb, var(--liq) 75%, transparent), #142046); }
-.tank-stream { position: absolute; z-index: 0; top: 0; bottom: 0; left: 14%; width: 7px; margin-left: -3px; border-radius: 0 0 4px 4px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--liq) 60%, transparent), var(--liq), color-mix(in srgb, var(--liq) 60%, transparent));
-  transform-origin: top; transform: scaleY(0); opacity: 0; transition: transform .35s ease-in, opacity .4s; }
-.tank-stream.on { transform: scaleY(1); opacity: .9; animation: tank-stream 0.18s linear infinite alternate; }
-@keyframes tank-stream { from { width: 6px; } to { width: 8px; } }
 .tank-wave { position: absolute; left: 0; top: -12px; width: 200%; height: 24px; }
 .tank-wave path { fill: color-mix(in srgb, var(--liq) 70%, transparent); }
 .tank-wave.a { animation: tank-drift 7s linear infinite; }
@@ -806,4 +807,4 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tank-detail { color: var(--text-2); font-size: 12px; }
 .tank-level { position: absolute; right: 70px; top: 12px; z-index: 2; font-size: 30px; font-weight: 800; opacity: .9; }
 @media (max-width: 700px) { .tank-glass { height: 170px; } .tank-title { font-size: 18px; } .tank-level { font-size: 22px; right: 16px; top: auto; bottom: 12px; } .tank-mark { display: none; } }
-@media (prefers-reduced-motion: reduce) { .tank-wave, .bubble, .tank-stream { animation: none !important; } .bubble, .tank-stream { display: none; } .tank-liquid { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .tank-wave, .bubble { animation: none !important; } .bubble { display: none; } }

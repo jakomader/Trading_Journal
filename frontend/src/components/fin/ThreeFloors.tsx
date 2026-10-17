@@ -33,28 +33,15 @@ const wave = (amp: number, len: number) => {
 }
 const WAVE_A = wave(7, 500)
 const WAVE_B = wave(5, 333)
-const POUR_MS = 1800 // сколько льётся один резервуар
-const STAGGER = 700 // следующий этаж начинает наливаться через
 
 /** Резервуар: стеклянная ёмкость, жидкость до уровня, волна на поверхности, пузырьки, шкала. */
-function Tank({ f, delay }: { f: Floor; delay: number }) {
-  const target = Math.max(0, Math.min(f.level, 1))
-  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  // при открытии резервуар пуст: через delay сверху бьёт струя и наливает до уровня
-  const [lv, setLv] = useState(reduce ? target : 0)
-  const [pouring, setPouring] = useState(false)
-  useEffect(() => {
-    if (reduce) { setLv(target); return }
-    const t1 = setTimeout(() => { setPouring(target > 0); setLv(target) }, delay)
-    const t2 = setTimeout(() => setPouring(false), delay + POUR_MS)
-    return () => { clearTimeout(t1); clearTimeout(t2) }
-  }, [target, delay, reduce])
+function Tank({ f }: { f: Floor }) {
+  const lv = Math.max(0, Math.min(f.level, 1))
   const top = 100 - lv * 100 // % сверху, где поверхность
   return (
     <div className={`tank ${f.cls} ${f.done ? 'done' : ''}`}>
       <div className="tank-glass">
-        <div className={`tank-stream ${pouring ? 'on' : ''}`} />
-        <div className="tank-liquid" style={{ top: `${top}%`, transitionDuration: `${POUR_MS}ms` }}>
+        <div className="tank-liquid" style={{ top: `${top}%` }}>
           {lv > 0 && lv < 1 && <>
             <svg className="tank-wave a" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d={WAVE_A} /></svg>
             <svg className="tank-wave b" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d={WAVE_B} /></svg>
@@ -75,9 +62,31 @@ function Tank({ f, delay }: { f: Floor; delay: number }) {
             <span className="tank-detail">{f.detail}</span>
           </div>
         </div>
-        <div className="tank-level num">{pct(target, 0)}</div>
+        <div className="tank-level num">{pct(lv, 0)}</div>
       </div>
     </div>
+  )
+}
+
+/** Крыша дома: скаты с рядами черепицы, свес над стенами, конёк и труба. */
+function Roof() {
+  return (
+    <svg className="tf-roof" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="roofFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" className="roof-top" /><stop offset="1" className="roof-bottom" />
+        </linearGradient>
+        <clipPath id="roofClip"><polygon points="0,104 500,10 1000,104" /></clipPath>
+      </defs>
+      <rect x="760" y="22" width="34" height="60" rx="2" className="roof-chimney" />
+      <rect x="752" y="16" width="50" height="10" rx="2" className="roof-chimney-cap" />
+      <polygon points="0,104 500,10 1000,104" fill="url(#roofFill)" />
+      <g clipPath="url(#roofClip)" className="roof-tiles">
+        {Array.from({ length: 8 }, (_, i) => <line key={i} x1="0" x2="1000" y1={28 + i * 11} y2={28 + i * 11} />)}
+      </g>
+      <polyline points="0,104 500,10 1000,104" className="roof-edge" />
+      <rect x="0" y="102" width="1000" height="10" rx="3" className="roof-eaves" />
+    </svg>
   )
 }
 
@@ -142,11 +151,11 @@ export default function ThreeFloors() {
         </div>
       )}
       <div className="tf-house">
-        <svg className="tf-roof" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,10 50,0 100,10" /></svg>
-        {floors.map((f, i) => (
+        <Roof />
+        {floors.map((f) => (
           <div key={f.n} className={building === f.n ? 'tf-building' : undefined}>
             {building === f.n && !f.done && <div className="tf-now-label">строится сейчас</div>}
-            <Tank f={f} delay={250 + (floors.length - 1 - i) * STAGGER} />
+            <Tank f={f} />
           </div>
         ))}
       </div>
