@@ -655,6 +655,7 @@ def _wish_out(w: FinWish, ctx: Ctx) -> dict:
         "url": w.url, "comment": w.comment, "position": w.position, "done_at": w.done_at,
         "photo_url": f"/media/{w.photo_path}" if w.photo_path else None,
         "thumb_url": f"/media/{w.thumb_path}" if w.thumb_path else None,
+        "photo_crop": w.photo_crop if w.photo_path else None,
         "price_rub": w.price * ctx.rate(ctx.today, w.currency),
     }
 
@@ -704,6 +705,7 @@ def _drop_photo(w: FinWish) -> None:
             if p.exists():
                 p.unlink()
     w.photo_path = w.thumb_path = None
+    w.photo_crop = None
 
 
 @router.post("/wishes/{wid}/photo")

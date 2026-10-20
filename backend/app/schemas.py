@@ -361,8 +361,19 @@ class FinWishIn(BaseModel):
     target_date: date | None = None
     url: str | None = Field(default=None, max_length=2000)
     comment: str | None = None
+    photo_crop: list[float] | None = Field(default=None, min_length=4, max_length=4)
     position: int = 0
     done_at: date | None = None
+
+    @field_validator("photo_crop")
+    @classmethod
+    def _crop(cls, v: list[float] | None) -> list[float] | None:
+        if v is None:
+            return v
+        x, y, w, h = v
+        if not (0 <= x and 0 <= y and 0 < w and 0 < h and x + w <= 1.001 and y + h <= 1.001):
+            raise ValueError("Рамка фото выходит за его края")
+        return [round(a, 5) for a in v]
 
 
 class FinMilestoneIn(BaseModel):

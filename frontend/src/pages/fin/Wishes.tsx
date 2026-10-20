@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { Check, ExternalLink, ImagePlus, Pencil, Plus, Trash2, Undo2 } from 'lucide-react'
+import { Check, ExternalLink, ImagePlus, Pencil, Plus, RotateCcw, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { Empty, Loading, Modal } from '../../components/ui'
@@ -15,6 +15,72 @@ interface Wish {
   saved_manual: number; saved: number; remaining: number; share: number; target_date: string | null
   months_left: number | null; monthly_needed: number | null; url: string | null; comment: string | null
   position: number; done_at: string | null; photo_url: string | null; thumb_url: string | null; price_rub: number
+  photo_crop: Crop | null
+}
+
+/** Рамка кадра в долях фото: x, y, ширина, высота. Пропорции рамки — как у обложки карточки. */
+type Crop = [number, number, number, number]
+const ASPECT = 16 / 10
+const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b)
+
+/** Самая большая рамка по центру — так фото кадрируется, пока рамку не двигали. */
+function fullCrop(r: number): Crop {
+  if (r > ASPECT) { const w = ASPECT / r; return [(1 - w) / 2, 0, w, 1] }
+  const h = r / ASPECT
+  return [0, (1 - h) / 2, 1, h]
+}
+
+/** Обложка: показывает только выбранную рамкой часть фото. */
+function CroppedImg({ src, crop, alt }: { src: string; crop: Crop | null; alt: string }) {
+  if (!crop) return <img src={src} alt={alt} loading="lazy" />
+  const [x, y, w, h] = crop
+  return <img src={src} alt={alt} loading="lazy" className="cropped"
+    style={{ width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%` }} />
+}
+
+type Mode = 'move' | 'nw' | 'ne' | 'sw' | 'se'
+
+/** Выбор кадра: фото целиком, светлая рамка — то, что попадёт на обложку; двигается и тянется за углы. */
+function Cropper({ src, crop, onChange }: { src: string; crop: Crop | null; onChange: (c: Crop) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [r, setR] = useState<number | null>(null) // ширина/высота фото
+  const c = crop ?? (r ? fullCrop(r) : null)
+  const start = (mode: Mode) => (e: React.PointerEvent) => {
+    if (!c || !r || !box.current) return
+    e.preventDefault()
+    e.stopPropagation()
+    const rect = box.current.getBoundingClientRect()
+    const [sx, sy] = [e.clientX, e.clientY]
+    const [x0, y0, w0, h0] = c
+    const k = r / ASPECT // h = w·k
+    const move = (ev: PointerEvent) => {
+      const dx = (ev.clientX - sx) / rect.width
+      const dy = (ev.clientY - sy) / rect.height
+      if (mode === 'move') return onChange([clamp(x0 + dx, 0, 1 - w0), clamp(y0 + dy, 0, 1 - h0), w0, h0])
+      const west = mode.includes('w'), north = mode.includes('n')
+      const ax = west ? x0 + w0 : x0, ay = north ? y0 + h0 : y0 // противоположный угол стоит на месте
+      const byX = west ? w0 - dx : w0 + dx
+      const byY = (north ? h0 - dy : h0 + dy) / k
+      const maxW = Math.min(west ? ax : 1 - ax, (north ? ay : 1 - ay) / k)
+      const w = clamp(Math.abs(byX - w0) >= Math.abs(byY - w0) ? byX : byY, Math.min(0.12, maxW), maxW)
+      const h = w * k
+      onChange([west ? ax - w : ax, north ? ay - h : ay, w, h])
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  return (
+    <div ref={box} className="crop-box" style={r ? { aspectRatio: String(r), width: `min(100%, ${Math.round(340 * r)}px)` } : undefined}>
+      <img src={src} alt="" draggable={false} onLoad={(e) => setR(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} />
+      {c && (
+        <div className="crop-rect" onPointerDown={start('move')}
+          style={{ left: `${c[0] * 100}%`, top: `${c[1] * 100}%`, width: `${c[2] * 100}%`, height: `${c[3] * 100}%` }}>
+          {(['nw', 'ne', 'sw', 'se'] as Mode[]).map((m) => <i key={m} className={`crop-h ${m}`} onPointerDown={start(m)} />)}
+        </div>
+      )}
+    </div>
+  )
 }
 
 const useWishes = () => useQuery({ queryKey: ['fin', 'wishes'], queryFn: () => api.get<Wish[]>('/api/fin/wishes') })
@@ -37,12 +103,14 @@ function WishModal({ wish, onClose }: { wish?: Wish; onClose: () => void }) {
   const [file, setFile] = useState<Blob | null>(null)
   const [preview, setPreview] = useState<string | null>(wish?.photo_url ?? null)
   const [removePhoto, setRemovePhoto] = useState(false)
+  const [crop, setCrop] = useState<Crop | null>(wish?.photo_crop ?? null)
   const input = useRef<HTMLInputElement>(null)
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }))
   const pick = (f: Blob | null | undefined) => {
     if (!f || !f.type.startsWith('image/')) return
     setFile(f)
     setRemovePhoto(false)
+    setCrop(null)
     setPreview(URL.createObjectURL(f))
   }
   useEffect(() => {
@@ -55,7 +123,7 @@ function WishModal({ wish, onClose }: { wish?: Wish; onClose: () => void }) {
       const body = {
         name: d.name.trim(), price: parseNum(d.price), currency: d.currency, wallet_id: d.wallet_id ? Number(d.wallet_id) : null,
         saved: d.wallet_id ? 0 : parseNum(d.saved || '0'), target_date: d.target_date || null, url: d.url.trim() || null,
-        comment: d.comment.trim() || null, position: wish?.position ?? 0, done_at: wish?.done_at ?? null,
+        comment: d.comment.trim() || null, photo_crop: preview ? crop : null, position: wish?.position ?? 0, done_at: wish?.done_at ?? null,
       }
       const saved = wish ? await api.put<Wish>(`/api/fin/wishes/${wish.id}`, body) : await api.post<Wish>('/api/fin/wishes', body)
       if (file) await uploadPhoto(saved.id, file)
@@ -69,14 +137,23 @@ function WishModal({ wish, onClose }: { wish?: Wish; onClose: () => void }) {
   return (
     <Modal title={wish ? wish.name : 'Новая цель-покупка'} onClose={onClose} wide>
       <div className="wish-form">
-        <div className={`wish-drop ${preview ? 'has' : ''}`} onClick={() => input.current?.click()}
-          onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files[0]) }}>
-          {preview ? <img src={preview} alt="" /> : <div className="muted"><ImagePlus size={28} /><div>Фото цели</div>
-            <div className="small">нажмите, перетащите или Ctrl+V</div></div>}
-          <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
-        </div>
-        {preview && <button className="btn btn-sm" style={{ alignSelf: 'flex-start' }}
-          onClick={() => { setFile(null); setPreview(null); setRemovePhoto(true) }}><Trash2 size={13} /> Убрать фото</button>}
+        <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
+        {preview ? <>
+          <div className="crop-wrap" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files[0]) }}>
+            <Cropper src={preview} crop={crop} onChange={setCrop} />
+          </div>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <span className="small muted grow">Рамка — то, что будет на обложке: перетащите её или потяните за угол.</span>
+            {crop && <button className="btn btn-sm" onClick={() => setCrop(null)}><RotateCcw size={13} /> По центру</button>}
+            <button className="btn btn-sm" onClick={() => input.current?.click()}><ImagePlus size={13} /> Другое фото</button>
+            <button className="btn btn-sm" onClick={() => { setFile(null); setPreview(null); setCrop(null); setRemovePhoto(true) }}><Trash2 size={13} /> Убрать</button>
+          </div>
+        </> : (
+          <div className="wish-drop" onClick={() => input.current?.click()}
+            onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files[0]) }}>
+            <div className="muted"><ImagePlus size={28} /><div>Фото цели</div><div className="small">нажмите, перетащите или Ctrl+V</div></div>
+          </div>
+        )}
         <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
           <div className="field span-2"><label>Что хочу</label><input autoFocus value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Porsche Panamera" /></div>
           <div className="field"><label>Цена</label><input inputMode="decimal" value={d.price} onChange={(e) => set({ price: e.target.value })} placeholder="15 000 000" /></div>
@@ -112,12 +189,12 @@ function WishCard({ w, onEdit }: { w: Wish; onEdit: () => void }) {
     try { await fn(); qc.invalidateQueries({ queryKey: ['fin', 'wishes'] }) } catch (e) { toast('error', (e as Error).message) }
   }
   const body = (done: string | null) => ({ name: w.name, price: w.price, currency: w.currency, wallet_id: w.wallet_id, saved: w.saved_manual,
-    target_date: w.target_date, url: w.url, comment: w.comment, position: w.position, done_at: done })
+    target_date: w.target_date, url: w.url, comment: w.comment, photo_crop: w.photo_crop, position: w.position, done_at: done })
   const share = Math.min(w.share, 1)
   return (
     <div className={`wish ${w.done_at ? 'done' : ''}`}>
       <div className="wish-photo" onClick={onEdit}>
-        {w.photo_url ? <img src={w.photo_url} alt={w.name} loading="lazy" /> : <div className="wish-ph"><ImagePlus size={30} /></div>}
+        {w.photo_url ? <CroppedImg src={w.photo_url} crop={w.photo_crop} alt={w.name} /> : <div className="wish-ph"><ImagePlus size={30} /></div>}
         {w.done_at && <span className="wish-badge"><Check size={13} /> куплено {fmtDate(w.done_at)}</span>}
         {!w.done_at && share >= 1 && <span className="wish-badge ready">можно покупать</span>}
       </div>

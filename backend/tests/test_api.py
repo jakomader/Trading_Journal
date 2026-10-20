@@ -72,7 +72,8 @@ def test_usdt_account_converts_rub_trade(client):
 def test_limit_blocks_new_trade_today(client):
     acc = make_account(client)
     now = datetime.now().replace(second=0, microsecond=0)
-    assert trade(client, acc["id"], now - timedelta(minutes=5), -3500).status_code == 201
+    earlier = max(now - timedelta(minutes=5), now.replace(hour=0, minute=0))  # сразу после полуночи — не во вчера
+    assert trade(client, acc["id"], earlier, -3500).status_code == 201
     st = client.get("/api/limits/status", params={"account_id": acc["id"]}).json()
     assert st["status"] == "stop" and "день" in st["message"]
     r = trade(client, acc["id"], now, 100)

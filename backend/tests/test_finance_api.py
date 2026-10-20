@@ -257,7 +257,10 @@ def test_wishes_with_photo(client):
     Image.new("RGB", (40, 30), "black").save(buf, "PNG")
     g = client.post(f"/api/fin/wishes/{g['id']}/photo", files={"file": ("car.png", buf.getvalue(), "image/png")}).json()
     path = config.MEDIA_DIR / g["photo_url"].removeprefix("/media/")
-    assert path.exists()
+    assert path.exists() and g["photo_crop"] is None
+    body = {"name": g["name"], "price": g["price"], "wallet_id": g["wallet_id"], "photo_crop": [0.1, 0.2, 0.5, 0.6]}
+    assert client.put(f"/api/fin/wishes/{g['id']}", json=body).json()["photo_crop"] == [0.1, 0.2, 0.5, 0.6]
+    assert client.put(f"/api/fin/wishes/{g['id']}", json={**body, "photo_crop": [0.6, 0, 0.5, 1]}).status_code == 422
     manual = client.post("/api/fin/wishes", json={"name": "Часы", "price": 500_000, "saved": 125_000}).json()
     assert manual["share"] == 0.25 and manual["wallet"] is None
     assert client.delete(f"/api/fin/wishes/{g['id']}").status_code == 204

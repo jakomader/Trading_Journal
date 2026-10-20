@@ -829,4 +829,15 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .wish-drop { aspect-ratio: 16 / 7; border: 1.5px dashed var(--border-strong); border-radius: 12px; display: grid; place-items: center; text-align: center;
   cursor: pointer; overflow: hidden; background: var(--surface-2); }
 .wish-drop.has { border-style: solid; }
-.wish-drop img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wish-photo img.cropped { position: absolute; max-width: none; object-fit: fill; }
+.crop-wrap { display: flex; justify-content: center; background: var(--surface-2); border-radius: 12px; padding: 10px; }
+.crop-box { position: relative; overflow: hidden; touch-action: none; user-select: none; max-width: 100%; border-radius: 6px; }
+.crop-box > img { display: block; width: 100%; height: 100%; max-height: 340px; object-fit: contain; pointer-events: none; }
+.crop-rect { position: absolute; cursor: move; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); }
+.crop-rect::before, .crop-rect::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  border: solid rgba(255, 255, 255, .35); border-width: 0 1px; left: 33.33%; right: 33.33%; }
+.crop-rect::after { border-width: 1px 0; left: 0; right: 0; top: 33.33%; bottom: 33.33%; }
+.crop-h { position: absolute; width: 16px; height: 16px; background: #fff; border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.crop-h.nw { left: -8px; top: -8px; cursor: nwse-resize; } .crop-h.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.crop-h.ne { right: -8px; top: -8px; cursor: nesw-resize; } .crop-h.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.wish:hover .wish-photo img.cropped { transform: none; }

@@ -494,6 +494,7 @@ class FinWish(Base):
     comment: Mapped[str | None] = mapped_column(Text)
     photo_path: Mapped[str | None] = mapped_column(String(255))  # относительно data/media
     thumb_path: Mapped[str | None] = mapped_column(String(255))
+    photo_crop: Mapped[list | None] = mapped_column(JSON)  # [x, y, w, h] в долях фото; None — по центру
     position: Mapped[int] = mapped_column(Integer, default=0)
     done_at: Mapped[date | None] = mapped_column(Date)  # куплено
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
