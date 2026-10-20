@@ -814,10 +814,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .wish { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 .wish.done { opacity: .75; }
 .wish-photo { position: relative; aspect-ratio: 16 / 10; background: var(--surface-2); cursor: pointer; overflow: hidden; }
-.wish-photo img, .wish-drop img { position: relative; width: 100%; height: 100%; object-fit: contain; display: block; }
-.wish-bg { position: absolute; inset: -20px; background: center / cover no-repeat; filter: blur(18px) brightness(.7); }
+.wish-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s; }
+.wish:hover .wish-photo img { transform: scale(1.03); }
 .wish-ph { height: 100%; display: grid; place-items: center; color: var(--muted); }
-.wish-badge { z-index: 1; position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 999px;
+.wish-badge { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 999px;
   font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, .65); color: #fff; backdrop-filter: blur(6px); }
 .wish-badge.ready { background: var(--pos); color: #fff; }
 .wish-body { padding: 14px 16px 16px; display: flex; flex-direction: column; }
@@ -827,5 +827,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .wish-bar span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .wish-form { display: flex; flex-direction: column; gap: 10px; }
 .wish-drop { aspect-ratio: 16 / 7; border: 1.5px dashed var(--border-strong); border-radius: 12px; display: grid; place-items: center; text-align: center;
-  cursor: pointer; overflow: hidden; background: var(--surface-2); position: relative; }
+  cursor: pointer; overflow: hidden; background: var(--surface-2); }
 .wish-drop.has { border-style: solid; }
+.wish-drop img { width: 100%; height: 100%; object-fit: cover; display: block; }

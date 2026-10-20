@@ -71,7 +71,7 @@ function WishModal({ wish, onClose }: { wish?: Wish; onClose: () => void }) {
       <div className="wish-form">
         <div className={`wish-drop ${preview ? 'has' : ''}`} onClick={() => input.current?.click()}
           onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files[0]) }}>
-          {preview ? <><span className="wish-bg" style={{ backgroundImage: `url(${preview})` }} /><img src={preview} alt="" /></> : <div className="muted"><ImagePlus size={28} /><div>Фото цели</div>
+          {preview ? <img src={preview} alt="" /> : <div className="muted"><ImagePlus size={28} /><div>Фото цели</div>
             <div className="small">нажмите, перетащите или Ctrl+V</div></div>}
           <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
         </div>
@@ -117,7 +117,7 @@ function WishCard({ w, onEdit }: { w: Wish; onEdit: () => void }) {
   return (
     <div className={`wish ${w.done_at ? 'done' : ''}`}>
       <div className="wish-photo" onClick={onEdit}>
-        {w.photo_url ? <><span className="wish-bg" style={{ backgroundImage: `url(${w.photo_url})` }} /><img src={w.photo_url} alt={w.name} loading="lazy" /></> : <div className="wish-ph"><ImagePlus size={30} /></div>}
+        {w.photo_url ? <img src={w.photo_url} alt={w.name} loading="lazy" /> : <div className="wish-ph"><ImagePlus size={30} /></div>}
         {w.done_at && <span className="wish-badge"><Check size={13} /> куплено {fmtDate(w.done_at)}</span>}
         {!w.done_at && share >= 1 && <span className="wish-badge ready">можно покупать</span>}
       </div>
