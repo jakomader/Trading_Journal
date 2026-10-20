@@ -16,6 +16,7 @@ from ..models import (
     FinDebt,
     FinHolding,
     FinMilestone,
+    FinWish,
     FinOperation,
     FinPeriodGoal,
     FinRecurring,
@@ -29,6 +30,7 @@ from ..schemas import (
     FinGoalIn,
     FinHoldingIn,
     FinMilestonesIn,
+    FinWishIn,
     FinOperationIn,
     FinRecurringIn,
     PeriodKind,
@@ -628,6 +630,111 @@ def _milestones_out(session: Session) -> dict:
 def milestones(session: Session = SessionDep):
     """Цель по капиталу: этапы-флажки, пройденные этапы и текущий капитал."""
     return _milestones_out(session)
+
+
+# --- Цели-покупки -----------------------------------------------------------------------------------------
+
+
+def _wish_out(w: FinWish, ctx: Ctx) -> dict:
+    saved, source = w.saved or 0.0, None
+    wallet = ctx.book.wallet_by_id.get(w.wallet_id) if w.wallet_id else None
+    if wallet is not None:  # накопление — баланс кошелька в валюте цели
+        bal = fc.wallet_balance(ctx.book, wallet)
+        saved = bal * ctx.rate(ctx.today, wallet.currency) / (ctx.rate(ctx.today, w.currency) or 1)
+        source = {"id": wallet.id, "name": wallet.name, "currency": wallet.currency, "balance": bal}
+    saved = max(saved, 0.0)
+    remaining = max(w.price - saved, 0.0)
+    months_left = None
+    if w.target_date and not w.done_at:
+        months_left = max((w.target_date.year - ctx.today.year) * 12 + w.target_date.month - ctx.today.month, 0)
+    return {
+        "id": w.id, "name": w.name, "price": w.price, "currency": w.currency, "wallet_id": w.wallet_id, "wallet": source,
+        "saved_manual": w.saved, "saved": saved, "remaining": remaining, "share": saved / w.price if w.price else 0.0,
+        "target_date": w.target_date, "months_left": months_left,
+        "monthly_needed": remaining / months_left if months_left else (remaining if months_left == 0 and remaining else None),
+        "url": w.url, "comment": w.comment, "position": w.position, "done_at": w.done_at,
+        "photo_url": f"/media/{w.photo_path}" if w.photo_path else None,
+        "thumb_url": f"/media/{w.thumb_path}" if w.thumb_path else None,
+        "price_rub": w.price * ctx.rate(ctx.today, w.currency),
+    }
+
+
+@router.get("/wishes")
+def wishes(session: Session = SessionDep):
+    ctx = Ctx(session, sync=False)
+    rows = session.scalars(select(FinWish).order_by(FinWish.done_at.is_not(None), FinWish.position, FinWish.id)).all()
+    return [_wish_out(w, ctx) for w in rows]
+
+
+def _wish_apply(session: Session, w: FinWish, data: FinWishIn) -> None:
+    if data.wallet_id is not None:
+        _get(session, Wallet, data.wallet_id, "Кошелёк")
+    for k, v in data.model_dump().items():
+        setattr(w, k, v.strip() if isinstance(v, str) else v)
+    w.url = w.url or None
+    w.comment = w.comment or None
+
+
+@router.post("/wishes", status_code=201)
+def create_wish(data: FinWishIn, session: Session = SessionDep):
+    w = FinWish()
+    _wish_apply(session, w, data)
+    w.position = data.position or (session.scalar(select(func.max(FinWish.position))) or 0) + 1
+    session.add(w)
+    session.commit()
+    return _wish_out(w, Ctx(session, sync=False))
+
+
+@router.put("/wishes/{wid}")
+def update_wish(wid: int, data: FinWishIn, session: Session = SessionDep):
+    w = _get(session, FinWish, wid, "Цель")
+    pos = w.position
+    _wish_apply(session, w, data)
+    w.position = data.position or pos
+    session.commit()
+    return _wish_out(w, Ctx(session, sync=False))
+
+
+def _drop_photo(w: FinWish) -> None:
+    from ..services import media as media_svc
+
+    for rel in (w.photo_path, w.thumb_path):
+        if rel:
+            p = media_svc.media_path(rel)
+            if p.exists():
+                p.unlink()
+    w.photo_path = w.thumb_path = None
+
+
+@router.post("/wishes/{wid}/photo")
+async def wish_photo(wid: int, file: UploadFile = File(...), session: Session = SessionDep):
+    from ..services import media as media_svc
+
+    w = _get(session, FinWish, wid, "Цель")
+    try:
+        rel, thumb, _w, _h = media_svc._save_image(await file.read())
+    except media_svc.MediaError as e:
+        raise HTTPException(422, str(e)) from None
+    _drop_photo(w)  # прежнее фото удаляется с диска
+    w.photo_path, w.thumb_path = rel, thumb
+    session.commit()
+    return _wish_out(w, Ctx(session, sync=False))
+
+
+@router.delete("/wishes/{wid}/photo")
+def delete_wish_photo(wid: int, session: Session = SessionDep):
+    w = _get(session, FinWish, wid, "Цель")
+    _drop_photo(w)
+    session.commit()
+    return _wish_out(w, Ctx(session, sync=False))
+
+
+@router.delete("/wishes/{wid}", status_code=204)
+def delete_wish(wid: int, session: Session = SessionDep):
+    w = _get(session, FinWish, wid, "Цель")
+    _drop_photo(w)
+    session.delete(w)
+    session.commit()
 
 
 @router.put("/milestones")

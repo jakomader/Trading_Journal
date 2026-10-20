@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from tests.test_api import make_account, trade
 
 
@@ -238,3 +240,26 @@ def test_capital_milestones(client):
     r = client.put("/api/fin/milestones", json={"items": [{"name": "Б", "target": 10}, {"name": "А", "target": 10}]})
     assert [x["name"] for x in r.json()["items"]] == ["Б", "А"]
     assert client.put("/api/fin/milestones", json={"items": []}).json()["total"] == 0
+
+
+def test_wishes_with_photo(client):
+    import io
+    from PIL import Image
+    from app import config
+    w = wallet(client, name="На Porsche", initial=3_000_000, opened="2026-01-01")
+    r = client.post("/api/fin/wishes", json={"name": "Porsche Panamera", "price": 15_000_000, "wallet_id": w["id"],
+                                             "target_date": "2030-01-01"})
+    assert r.status_code == 201, r.text
+    g = r.json()
+    assert g["saved"] == 3_000_000 and g["share"] == pytest.approx(0.2) and g["remaining"] == 12_000_000
+    assert g["monthly_needed"] and g["monthly_needed"] > 0
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "black").save(buf, "PNG")
+    g = client.post(f"/api/fin/wishes/{g['id']}/photo", files={"file": ("car.png", buf.getvalue(), "image/png")}).json()
+    path = config.MEDIA_DIR / g["photo_url"].removeprefix("/media/")
+    assert path.exists()
+    manual = client.post("/api/fin/wishes", json={"name": "Часы", "price": 500_000, "saved": 125_000}).json()
+    assert manual["share"] == 0.25 and manual["wallet"] is None
+    assert client.delete(f"/api/fin/wishes/{g['id']}").status_code == 204
+    assert not path.exists()  # фото удалено с диска
+    assert [x["name"] for x in client.get("/api/fin/wishes").json()] == ["Часы"]

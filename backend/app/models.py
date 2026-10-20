@@ -479,6 +479,26 @@ class FinPeriodGoal(Base):
     target: Mapped[float] = mapped_column(Float)
 
 
+class FinWish(Base):
+    """Цель-покупка (машина, квартира, часы…): цена, фото, накопление — кошелёк или сумма вручную."""
+
+    __tablename__ = "fin_wishes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    price: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(4), default="RUB")
+    wallet_id: Mapped[int | None] = mapped_column(ForeignKey("wallets.id", ondelete="SET NULL"))  # копится в этом кошельке
+    saved: Mapped[float] = mapped_column(Float, default=0.0)  # если кошелёк не выбран — отложено вручную
+    target_date: Mapped[date | None] = mapped_column(Date)
+    url: Mapped[str | None] = mapped_column(Text)
+    comment: Mapped[str | None] = mapped_column(Text)
+    photo_path: Mapped[str | None] = mapped_column(String(255))  # относительно data/media
+    thumb_path: Mapped[str | None] = mapped_column(String(255))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    done_at: Mapped[date | None] = mapped_column(Date)  # куплено
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
+
+
 class FinMilestone(Base):
     """Этап цели по капиталу («флажок» на пути): название и сумма капитала в рублях."""
 

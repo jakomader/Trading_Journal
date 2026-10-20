@@ -352,6 +352,19 @@ class FinGoalIn(BaseModel):
     target: float | None = None  # пусто — вернуть цель по умолчанию
 
 
+class FinWishIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    price: float = Field(gt=0)
+    currency: Currency = "RUB"
+    wallet_id: int | None = None
+    saved: float = Field(default=0.0, ge=0)
+    target_date: date | None = None
+    url: str | None = Field(default=None, max_length=2000)
+    comment: str | None = None
+    position: int = 0
+    done_at: date | None = None
+
+
 class FinMilestoneIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     target: float = Field(gt=0)

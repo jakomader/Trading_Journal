@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen, BriefcaseBusiness, Building2, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileChartColumn, FileSpreadsheet, Goal, HandCoins, Landmark, LayoutDashboard, List, NotebookPen, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Wallet, WalletCards,
+  Gem,
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import OperationModal from './fin/OperationModal'
@@ -25,6 +26,7 @@ const NAV: { caption: string; items: NavItem[] }[] = [
       { to: '/fin/investments', label: 'Инвестиции', icon: <BriefcaseBusiness size={20} /> },
       { to: '/fin/periods', label: 'Периоды и цели', icon: <CalendarRange size={20} /> },
       { to: '/fin/floors', label: 'Три этажа денег', icon: <Building2 size={20} /> },
+      { to: '/fin/wishes', label: 'Цели-покупки', icon: <Gem size={20} /> },
     ],
   },
   {
