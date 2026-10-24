@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
-from .api import accounts, dicts, finance, io, market, media, notes, reports, settings, stats, trades
+from .api import accounts, dicts, finance, io, market, media, notes, reports, settings, stats, sync, trades
 
 FIELD_NAMES = {
     "grade": "Оценка", "entry_at": "Дата входа", "risk_pct": "Риск %", "pnl": "Результат", "account_id": "Счёт",
@@ -50,7 +50,7 @@ def create_app() -> FastAPI:
             errors.append({"field": ".".join(loc), "message": f"{field}: {msg}" if field else msg})
         return JSONResponse(status_code=422, content={"detail": errors})
 
-    for r in (accounts, trades, dicts, settings, stats, market, reports, media, notes, io, finance):
+    for r in (accounts, trades, dicts, settings, stats, market, reports, media, notes, io, finance, sync):
         app.include_router(r.router)
 
     app.mount("/media", StaticFiles(directory=config.MEDIA_DIR, check_dir=False), name="media")

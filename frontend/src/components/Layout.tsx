@@ -9,6 +9,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAccounts, useApp, useCurrentAccount } from '../store'
 import { THEMES } from '../themes'
+import SyncButton from './SyncButton'
 import type { Currency, LimitsStatus } from '../types'
 
 type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean }
@@ -195,6 +196,7 @@ export default function Layout() {
           ))}
         </div>
         <div className="spacer" />
+        <SyncButton />
         <ThemePicker />
         <NavLink to="/fin/settings" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label="Настройки финансов">
           <SlidersHorizontal size={19} />

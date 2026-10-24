@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, Download, FileSpreadsheet, Upload, Trash2 } from 'lucide-react'
+import { Archive, Download, FileSpreadsheet, RefreshCw, Upload, Trash2 } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { api, downloadUrl } from '../api'
+import { SyncSetup } from '../components/SyncButton'
 import { fmtDateTime, num, pct } from '../format'
 import { useAccounts, useApp, useScopeParams, useToast } from '../store'
 
@@ -434,6 +435,10 @@ export default function ImportExport() {
         <ExcelImport />
         <CsvImport />
         <FinanceIO />
+        <div className="card">
+          <div className="card-head"><RefreshCw size={18} /><h3>Синхронизация через облако</h3><span className="hint">кнопка — в боковой панели над темой</span></div>
+          <SyncSetup />
+        </div>
         <Backups />
       </div>
     </>

@@ -841,3 +841,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .crop-h.nw { left: -8px; top: -8px; cursor: nwse-resize; } .crop-h.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
 .crop-h.ne { right: -8px; top: -8px; cursor: nesw-resize; } .crop-h.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .wish:hover .wish-photo img.cropped { transform: none; }
+
+/* Синхронизация */
+.sync-btn { position: relative; }
+.sync-btn .spin { animation: spin 1s linear infinite; }
+.sync-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--surface); }
+.sync-dot.in { background: var(--accent); }
