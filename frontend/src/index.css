@@ -841,3 +841,14 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .crop-h.nw { left: -8px; top: -8px; cursor: nwse-resize; } .crop-h.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
 .crop-h.ne { right: -8px; top: -8px; cursor: nesw-resize; } .crop-h.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .wish:hover .wish-photo img.cropped { transform: none; }
+
+/* Бэктесты */
+.bt-entry.editing { border-color: var(--accent); }
+.bt-entry-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 12px; align-items: start; }
+.bt-entry-grid .field:first-child { grid-column: span 2; }
+.bt-entry-grid .bt-tags { grid-column: span 2; }
+.bt-entry-grid .bt-comment { grid-column: span 3; }
+.bt-thumb { width: 44px; height: 30px; object-fit: cover; border-radius: 4px; cursor: zoom-in; display: block; }
+.table tbody tr.selected td { background: var(--surface-3); }
+.bt-lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 24px; cursor: zoom-out; }
+.bt-lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }

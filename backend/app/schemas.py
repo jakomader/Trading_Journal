@@ -376,6 +376,36 @@ class FinWishIn(BaseModel):
         return [round(a, 5) for a in v]
 
 
+class BacktestIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    setup_id: int | None = None
+    instrument: str | None = Field(default=None, max_length=64)
+    timeframe: str | None = Field(default=None, max_length=16)
+    period_from: date | None = None
+    period_to: date | None = None
+    start_balance: float = Field(default=100000.0, gt=0)
+    currency: Currency = "USD"
+    risk_pct: float = Field(default=0.01, gt=0, le=1)
+    compounding: bool = False
+    fee_r: float = Field(default=0.0, ge=0, le=5)
+    rules: str | None = None
+    conclusions: str | None = None
+    position: int = 0
+
+
+class BacktestTradeIn(BaseModel):
+    """Результат — либо R напрямую, либо цены входа, стопа и выхода (R посчитается)."""
+    at: datetime
+    direction: Direction = "long"
+    entry: float | None = Field(default=None, gt=0)
+    stop: float | None = Field(default=None, gt=0)
+    take: float | None = Field(default=None, gt=0)
+    exit: float | None = Field(default=None, gt=0)
+    r: float | None = Field(default=None, ge=-100, le=1000)
+    tags: list[str] = Field(default_factory=list)
+    comment: str | None = None
+
+
 class FinMilestoneIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     target: float = Field(gt=0)

@@ -479,6 +479,45 @@ class FinPeriodGoal(Base):
     target: Mapped[float] = mapped_column(Float)
 
 
+class Backtest(Base):
+    """Бэктест: проверка сетапа на истории — параметры теста и симуляции счёта; сделки — в backtest_trades."""
+    __tablename__ = "backtests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    setup_id: Mapped[int | None] = mapped_column(ForeignKey("setups.id", ondelete="SET NULL"))
+    instrument: Mapped[str | None] = mapped_column(String(64))
+    timeframe: Mapped[str | None] = mapped_column(String(16))
+    period_from: Mapped[date | None] = mapped_column(Date)
+    period_to: Mapped[date | None] = mapped_column(Date)
+    start_balance: Mapped[float] = mapped_column(Float, default=100000.0)
+    currency: Mapped[str] = mapped_column(String(4), default="USD")
+    risk_pct: Mapped[float] = mapped_column(Float, default=0.01)
+    compounding: Mapped[bool] = mapped_column(Boolean, default=False)  # риск от текущего баланса, а не от стартового
+    fee_r: Mapped[float] = mapped_column(Float, default=0.0)  # комиссия и проскальзывание на сделку, в R
+    rules: Mapped[str | None] = mapped_column(Text)
+    conclusions: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
+
+
+class BacktestTrade(Base):
+    """Сделка бэктеста: время на истории, цены (по желанию) и результат в R."""
+    __tablename__ = "backtest_trades"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    backtest_id: Mapped[int] = mapped_column(ForeignKey("backtests.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime)
+    direction: Mapped[str] = mapped_column(String(5), default="long")
+    entry: Mapped[float | None] = mapped_column(Float)
+    stop: Mapped[float | None] = mapped_column(Float)
+    take: Mapped[float | None] = mapped_column(Float)
+    exit: Mapped[float | None] = mapped_column(Float)
+    r: Mapped[float] = mapped_column(Float)
+    tags: Mapped[list | None] = mapped_column(JSON)
+    comment: Mapped[str | None] = mapped_column(Text)
+    image_path: Mapped[str | None] = mapped_column(String(255))
+    thumb_path: Mapped[str | None] = mapped_column(String(255))
+
+
 class FinWish(Base):
     """Цель-покупка (машина, квартира, часы…): цена, фото, накопление — кошелёк или сумма вручную."""
 

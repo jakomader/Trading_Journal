@@ -6,7 +6,7 @@ import { num, pct, rMult } from '../format'
 import type { RBar, RBucket, RDay, RDist } from '../types'
 
 /** Сделка за сделкой: бар R каждой закрытой сделки, пунктир на −1R (стоп), линия — начало месяца. Клик открывает сделку. */
-export function TradeBars({ bars, height = 240 }: { bars: RBar[]; height?: number }) {
+export function TradeBars({ bars, height = 240, onPick }: { bars: RBar[]; height?: number; onPick?: (id: number) => void }) {
   const t = useChartTokens()
   const nav = useNavigate()
   const option = useMemo(() => {
@@ -32,11 +32,11 @@ export function TradeBars({ bars, height = 240 }: { bars: RBar[]; height?: numbe
   }, [bars, t])
   if (!bars.length) return <div className="muted small">Нет закрытых сделок</div>
   return <EChart option={option} height={height} ariaLabel="Результат каждой сделки в R"
-    onClick={(p) => bars[p.dataIndex] && nav(`/trades/${bars[p.dataIndex].id}`)} />
+    onClick={(p) => bars[p.dataIndex] && (onPick ? onPick(bars[p.dataIndex].id) : nav(`/trades/${bars[p.dataIndex].id}`))} />
 }
 
 /** Распределение R: каждая сделка — точка на оси R, одинаковые складываются столбиком; под осью — корзины. */
-export function RDistribution({ d }: { d: RDist }) {
+export function RDistribution({ d, onPick }: { d: RDist; onPick?: (id: number) => void }) {
   const t = useChartTokens()
   const nav = useNavigate()
   const { pts, max, lo, hi } = useMemo(() => {
@@ -84,7 +84,7 @@ export function RDistribution({ d }: { d: RDist }) {
   return (
     <>
       <EChart option={option} height={Math.min(80 + max * 11, 230)} ariaLabel="Распределение сделок по R"
-        onClick={(p) => pts[p.dataIndex] && nav(`/trades/${pts[p.dataIndex].id}`)} />
+        onClick={(p) => pts[p.dataIndex] && (onPick ? onPick(pts[p.dataIndex].id) : nav(`/trades/${pts[p.dataIndex].id}`))} />
       <div className="grid grid-2" style={{ marginTop: 8 }}>
         {table('Убытки', d.losses, d.losses_total, t.neg)}
         {table('Прибыль', d.wins, d.wins_total, t.pos)}
