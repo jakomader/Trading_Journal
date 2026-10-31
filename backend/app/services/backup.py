@@ -30,7 +30,7 @@ def create_backup() -> Path:
                 zf.write(db_copy, "data/journal.db")
             for p in sorted(config.DATA_DIR.rglob("*")):
                 rel = p.relative_to(config.DATA_DIR)
-                if not p.is_file() or rel.parts[0] in SKIP_DIRS or rel.name.startswith("journal.db") or rel.as_posix() == "sync.json":
+                if not p.is_file() or rel.parts[0] in SKIP_DIRS or rel.name.startswith("journal.db"):
                     continue
                 zf.write(p, f"data/{rel.as_posix()}")
     return target
