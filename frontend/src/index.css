@@ -697,7 +697,8 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .nav-scroll { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .sidebar { gap: 2px; padding: 12px 0; }
 .sidebar .logo { margin-bottom: 8px; }
-.sidebar .nav-link { height: 36px; }
+/* 26 кнопок должны влезать в окно любой высоты: кнопки сжимаются, а не уходят за край */
+.sidebar .nav-link { height: clamp(24px, calc((100vh - 172px) / 26), 36px); }
 .topbar-title { font-size: 15px; }
 .table tr.day-row td { background: var(--surface-2); padding: 8px 12px; font-size: 13px; }
 .clip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
