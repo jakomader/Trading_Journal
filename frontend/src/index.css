@@ -852,3 +852,18 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table tbody tr.selected td { background: var(--surface-3); }
 .bt-lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 24px; cursor: zoom-out; }
 .bt-lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.verdict { border-left: 4px solid var(--border-strong); }
+.verdict.pos { border-left-color: var(--pos); } .verdict.neg { border-left-color: var(--neg); } .verdict.warn { border-left-color: var(--warn); }
+.verdict-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.verdict-chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 13px; background: var(--surface-3); color: var(--text-2); }
+.verdict-chip.pos { background: var(--pos-soft); color: var(--pos); } .verdict-chip.neg { background: var(--neg-soft); color: var(--neg); }
+.verdict-chip.warn { background: var(--warn-soft); color: var(--warn); }
+.verdict .verdict-chip { font-size: 15px; padding: 4px 12px; }
+.ci-scale { position: relative; height: 40px; margin: 16px 4px 0; }
+.ci-scale::before { content: ''; position: absolute; left: 0; right: 0; top: 12px; height: 2px; background: var(--grid); }
+.ci-band { position: absolute; top: 7px; height: 12px; border-radius: 6px; background: var(--muted); opacity: .45; }
+.ci-band.pos { background: var(--pos); } .ci-band.neg { background: var(--neg); } .ci-band.warn { background: var(--warn); }
+.ci-dot { position: absolute; top: 5px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--surface); }
+.ci-zero { position: absolute; top: 0; bottom: 14px; width: 0; border-left: 2px dashed var(--axis); }
+.ci-zero span { position: absolute; top: -16px; transform: translateX(-50%); font-size: 11px; color: var(--muted); }
+.ci-lab { position: absolute; top: 26px; transform: translateX(-50%); font-size: 11px; color: var(--text-2); white-space: nowrap; }

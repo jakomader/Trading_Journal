@@ -480,7 +480,7 @@ class FinPeriodGoal(Base):
 
 
 class Backtest(Base):
-    """Бэктест: проверка сетапа на истории — параметры теста и симуляции счёта; сделки — в backtest_trades."""
+    """Бэктест: проверка сетапа на истории, всё в R; сделки — в backtest_trades."""
     __tablename__ = "backtests"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
@@ -489,10 +489,6 @@ class Backtest(Base):
     timeframe: Mapped[str | None] = mapped_column(String(16))
     period_from: Mapped[date | None] = mapped_column(Date)
     period_to: Mapped[date | None] = mapped_column(Date)
-    start_balance: Mapped[float] = mapped_column(Float, default=100000.0)
-    currency: Mapped[str] = mapped_column(String(4), default="USD")
-    risk_pct: Mapped[float] = mapped_column(Float, default=0.01)
-    compounding: Mapped[bool] = mapped_column(Boolean, default=False)  # риск от текущего баланса, а не от стартового
     fee_r: Mapped[float] = mapped_column(Float, default=0.0)  # комиссия и проскальзывание на сделку, в R
     rules: Mapped[str | None] = mapped_column(Text)
     conclusions: Mapped[str | None] = mapped_column(Text)

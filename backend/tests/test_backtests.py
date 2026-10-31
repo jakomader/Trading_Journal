@@ -1,4 +1,4 @@
-"""Бэктесты: R из цен или вручную, комиссия в R, симуляция счёта, статистика, удаление без следов."""
+"""Бэктесты: R из цен или вручную, комиссия в R, статистика и вердикт, удаление без следов."""
 from __future__ import annotations
 
 import io
@@ -10,8 +10,7 @@ from app import config
 
 
 def test_backtest_flow(client):
-    bt = client.post("/api/backtests", json={"name": "Пробой ADR", "instrument": "BTCUSDT", "timeframe": "15m",
-                                             "start_balance": 10000, "risk_pct": 0.01, "fee_r": 0.05}).json()
+    bt = client.post("/api/backtests", json={"name": "Пробой ADR", "instrument": "BTCUSDT", "timeframe": "15m", "fee_r": 0.05}).json()
     u = f"/api/backtests/{bt['id']}"
     # лонг по ценам: вход 100, стоп 90, выход 120 → +2R; шорт: вход 100, стоп 105, выход 110 → −2R
     a = client.post(f"{u}/trades", json={"at": "2026-01-05T10:00", "entry": 100, "stop": 90, "take": 130, "exit": 120}).json()
@@ -29,7 +28,9 @@ def test_backtest_flow(client):
     assert h["trades"] == 12 and h["be"] == 1  # 0 − 0,05 комиссии = безубыток
     assert h["sum_r"] == pytest.approx(2 - 2 + 1 - 1 + 3 + 0 - 1 + 2 - 1 + 1.5 - 1 + 2 - 12 * 0.05)
     assert h["win_rate"] == pytest.approx(6 / 11)
-    assert st["account"]["final"] == pytest.approx(10000 + h["sum_r"] * 100)  # без реинвестирования риск — 1% от старта
+    v = st["verdict"]
+    assert v["status"] == "unproven" and v["ci_low"] < 0 < v["ev"] < v["ci_high"] and v["more"] > 0
+    assert "account" not in st and "start_balance" not in d
     assert st["monte_carlo"]["dd_95"] <= st["monte_carlo"]["dd_median"] <= 0
     assert {x["name"] for x in st["direction"]} == {"Лонг", "Шорт"}
     assert st["tags"][0]["name"] == "по плану" and len(st["curve"]) == 12 and st["hours"]
@@ -42,3 +43,13 @@ def test_backtest_flow(client):
     assert path.exists()
     assert client.delete(u).status_code == 204
     assert not path.exists() and client.get("/api/backtests").json() == []
+
+
+def test_backtest_verdict(client):
+    from app.services.backtest import verdict
+
+    assert verdict([1.0]) is None
+    assert verdict([2, -1] * 3)["status"] == "few"
+    assert verdict([2, -1, 1.5, -1, 2, 1] * 6)["status"] == "works"
+    assert verdict([-1, -1, 0.5, -1] * 10)["status"] == "fails"
+    assert verdict([2, -1, -1] * 5)["status"] == "weak"

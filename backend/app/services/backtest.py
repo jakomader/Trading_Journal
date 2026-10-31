@@ -1,4 +1,4 @@
-"""Статистика бэктеста: R-метрики журнала (rstats), симуляция счёта с риском на сделку, SQN, Монте-Карло."""
+"""Статистика бэктеста в R: метрики журнала (rstats), вердикт по доверительному интервалу, SQN, Монте-Карло."""
 from __future__ import annotations
 
 import math
@@ -55,25 +55,39 @@ def net_r(bt: Backtest, t: BacktestTrade) -> float:
     return t.r - (bt.fee_r or 0.0)
 
 
-def simulate(bt: Backtest, trades: Sequence[BacktestTrade]) -> tuple[list[_Row], list[dict], dict]:
-    """Строки для rstats, кривая (накопленный R и баланс) и итоги счёта."""
-    bal = peak = bt.start_balance
+def rows_of(bt: Backtest, trades: Sequence[BacktestTrade]) -> tuple[list[_Row], list[dict]]:
+    """Строки для rstats (всё в R, деньги не считаются) и кривая накопленного R."""
     cum, rows, curve = 0.0, [], []
-    dd_pct, dd_money = 0.0, 0.0
     for t in trades:
         r = net_r(bt, t)
-        risk = (bal if bt.compounding else bt.start_balance) * bt.risk_pct
-        pnl = r * risk
-        bal += pnl
         cum += r
-        peak = max(peak, bal)
-        dd_money = min(dd_money, bal - peak)
-        dd_pct = min(dd_pct, (bal - peak) / peak if peak else 0.0)
-        rows.append(_Row(t.id, r, outcome(r), t.at.date(), pnl, _Trade(bt.instrument, t.at, t.tags or [], t.direction)))
-        curve.append({"id": t.id, "at": t.at, "cum_r": round(cum, 4), "balance": round(bal, 2)})
-    account = {"start": bt.start_balance, "final": bal, "pnl": bal - bt.start_balance,
-               "return": _safe_div(bal - bt.start_balance, bt.start_balance), "max_dd_pct": dd_pct, "max_dd": dd_money}
-    return rows, curve, account
+        rows.append(_Row(t.id, r, outcome(r), t.at.date(), r, _Trade(bt.instrument, t.at, t.tags or [], t.direction)))
+        curve.append({"id": t.id, "at": t.at, "cum_r": round(cum, 4)})
+    return rows, curve
+
+
+def verdict(rs: Sequence[float]) -> dict | None:
+    """Работает ли стратегия: 95% доверительный интервал матожидания и сколько сделок нужно, чтобы плюс не был случайностью."""
+    n = len(rs)
+    if n < 2:
+        return None
+    ev = sum(rs) / n
+    sd = math.sqrt(sum((x - ev) ** 2 for x in rs) / (n - 1))
+    half = 1.96 * sd / math.sqrt(n)
+    lo, hi = ev - half, ev + half
+    need = math.ceil((1.96 * sd / ev) ** 2) if ev > 0 and sd > 0 else None
+    if n < 10:
+        status = "few"
+    elif lo > 0:
+        status = "works" if n >= 30 else "likely"
+    elif hi < 0:
+        status = "fails"
+    elif ev > 0:
+        status = "unproven"
+    else:
+        status = "weak"
+    return {"status": status, "ev": ev, "ci_low": lo, "ci_high": hi, "trades": n,
+            "need": need, "more": max(need - n, 0) if need else None}
 
 
 def _max_dd(rs: Sequence[float]) -> float:
@@ -121,7 +135,7 @@ def _group(rows: Sequence[_Row], key) -> list[dict]:
 
 def stats(bt: Backtest, trades: Sequence[BacktestTrade]) -> dict:
     trades = sorted(trades, key=lambda t: (t.at, t.id))
-    rows, curve, account = simulate(bt, trades)
+    rows, curve = rows_of(bt, trades)
     rs = [r.r for r in rows]
     head = rstats.headline(rows, {}, {})
     sd = math.sqrt(sum((x - head["ev"]) ** 2 for x in rs) / (len(rs) - 1)) if len(rs) > 1 else None
@@ -140,7 +154,7 @@ def stats(bt: Backtest, trades: Sequence[BacktestTrade]) -> dict:
                      "avg_planned_rr": _avg(rr) if rr else None, "first": trades[0].at if trades else None,
                      "last": trades[-1].at if trades else None,
                      "per_month": _safe_div(len(rs), days / 30.44) if days >= 28 else None},
-        "account": account,
+        "verdict": verdict(rs),
         "curve": curve,
         "monte_carlo": monte_carlo(rs),
         "distribution": rstats.distribution(rows),
@@ -164,11 +178,12 @@ def _by_month(rows: Sequence[_Row]) -> dict:
 def brief(bt: Backtest, trades: Sequence[BacktestTrade]) -> dict:
     """Строка списка бэктестов — для сравнения между собой."""
     trades = sorted(trades, key=lambda t: (t.at, t.id))
-    rows, _, account = simulate(bt, trades)
+    rows, _ = rows_of(bt, trades)
     rs = [r.r for r in rows]
+    v = verdict(rs)
     wins = sum(1 for r in rows if r.outcome == WIN)
     decided = sum(1 for r in rows if r.outcome != BE)
     gross_loss = -sum(x for x in rs if x < 0)
     return {"trades": len(rs), "win_rate": _safe_div(wins, decided), "ev": _avg(rs), "sum_r": sum(rs),
             "profit_factor": _safe_div(sum(x for x in rs if x > 0), gross_loss) if gross_loss else None,
-            "dd_r": _max_dd(rs), "return": account["return"], "path": rstats.path(rows)}
+            "dd_r": _max_dd(rs), "verdict": v and v["status"], "path": rstats.path(rows)}

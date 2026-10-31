@@ -31,7 +31,6 @@ def _bt_out(session: Session, bt: Backtest) -> dict:
     setup = session.get(Setup, bt.setup_id) if bt.setup_id else None
     return {"id": bt.id, "name": bt.name, "setup_id": bt.setup_id, "setup": setup.name if setup else None,
             "instrument": bt.instrument, "timeframe": bt.timeframe, "period_from": bt.period_from, "period_to": bt.period_to,
-            "start_balance": bt.start_balance, "currency": bt.currency, "risk_pct": bt.risk_pct, "compounding": bt.compounding,
             "fee_r": bt.fee_r, "rules": bt.rules, "conclusions": bt.conclusions, "position": bt.position, "created_at": bt.created_at}
 
 

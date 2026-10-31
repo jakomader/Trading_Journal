@@ -383,10 +383,6 @@ class BacktestIn(BaseModel):
     timeframe: str | None = Field(default=None, max_length=16)
     period_from: date | None = None
     period_to: date | None = None
-    start_balance: float = Field(default=100000.0, gt=0)
-    currency: Currency = "USD"
-    risk_pct: float = Field(default=0.01, gt=0, le=1)
-    compounding: bool = False
     fee_r: float = Field(default=0.0, ge=0, le=5)
     rules: str | None = None
     conclusions: str | None = None

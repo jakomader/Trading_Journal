@@ -10,10 +10,10 @@ import { RDistribution, TradeBars } from '../components/RCharts'
 import { Tile } from '../components/RStats'
 import { Empty, Loading } from '../components/ui'
 import { parseNum } from '../finStore'
-import { fmtDate, money, num, pct, rMult } from '../format'
+import { fmtDate, num, pct, rMult } from '../format'
 import { useToast } from '../store'
 import type { RBar, RDist, RHeadline } from '../types'
-import { BacktestModal, btBody, type BacktestBase } from './Backtests'
+import { BacktestModal, btBody, VERDICT, type BacktestBase, type VerdictStatus } from './Backtests'
 
 interface BtTrade {
   id: number; at: string; direction: 'long' | 'short'; entry: number | null; stop: number | null; take: number | null; exit: number | null
@@ -23,12 +23,13 @@ interface BtTrade {
 interface Group { name: string | number; trades: number; win_rate: number; ev: number; sum_r: number }
 interface BtStats {
   headline: RHeadline & { win_streak: number; std_r: number | null; sqn: number | null; avg_planned_rr: number | null; first: string | null; last: string | null; per_month: number | null }
-  account: { start: number; final: number; pnl: number; return: number; max_dd_pct: number; max_dd: number }
-  curve: { id: number; at: string; cum_r: number; balance: number }[]
+  verdict: Verdict | null
+  curve: { id: number; at: string; cum_r: number }[]
   monte_carlo: { runs: number; dd_median: number; dd_95: number; dd_worst: number; streak_median: number; streak_95: number } | null
   distribution: RDist; bars: RBar[]; weekday: (Group & { day: string })[]; hours: Group[]; direction: Group[]; tags: Group[]
   months: { month: string; trades: number; sum_r: number }[]
 }
+interface Verdict { status: VerdictStatus; ev: number; ci_low: number; ci_high: number; trades: number; need: number | null; more: number | null }
 type Bt = BacktestBase & { trades: BtTrade[]; stats: BtStats; tags: string[] }
 
 const cls = (v: number | null | undefined) => (v == null ? '' : v > 0 ? 'pos' : v < 0 ? 'neg' : '')
@@ -156,11 +157,10 @@ function GroupTable({ title, rows, name }: { title: string; rows: Group[]; name?
 /** Кривая бэктеста: накопленный R или баланс симулированного счёта — переключателем, одна ось. */
 function Curve({ bt }: { bt: Bt }) {
   const t = useChartTokens()
-  const [mode, setMode] = useState<'r' | 'balance'>('r')
   const pts = bt.stats.curve
   const option = useMemo(() => {
-    const ys = pts.map((p) => (mode === 'r' ? p.cum_r : p.balance))
-    const base = mode === 'r' ? 0 : bt.start_balance
+    const ys = pts.map((p) => p.cum_r)
+    const base = 0
     return {
       ...baseOption(t),
       grid: { left: 8, right: 16, top: 16, bottom: 4, containLabel: true },
@@ -170,25 +170,59 @@ function Curve({ bt }: { bt: Bt }) {
           if (i === 0) return 'Старт'
           const p = pts[i - 1]
           const tr = bt.trades.find((x) => x.id === p.id)
-          return `#${i} · ${dayjs(p.at).format('DD.MM.YYYY HH:mm')}<br/>сделка <b>${rMult(tr?.net_r)}</b><br/>итог ${rMult(p.cum_r)} · ${money(p.balance, bt.currency, { int: true })}`
+          return `#${i} · ${dayjs(p.at).format('DD.MM.YYYY HH:mm')}<br/>сделка <b>${rMult(tr?.net_r)}</b><br/>итог ${rMult(p.cum_r)}`
         } },
       xAxis: { type: 'category' as const, data: [0, ...pts.map((_, i) => i + 1)], ...axisStyle(t), splitLine: { show: false },
         axisLabel: { color: t.muted, fontSize: 10, hideOverlap: true } },
       yAxis: { type: 'value' as const, scale: true, ...axisStyle(t),
-        axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => (mode === 'r' ? `${v}R` : num(v / 1000, 0) + 'k') } },
+        axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => `${v}R` } },
       series: [{
         type: 'line' as const, data: [base, ...ys], showSymbol: false, lineStyle: { width: 2, color: t.accent },
         areaStyle: { color: { type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: t.accent + '33' }, { offset: 1, color: t.accent + '00' }] } },
         markLine: { silent: true, symbol: 'none', label: { show: false }, data: [{ yAxis: base, lineStyle: { color: t.axis, type: 'dashed' as const } }] },
       }],
     } as unknown as EChartsOption
-  }, [pts, mode, t, bt])
+  }, [pts, t, bt])
   return (
     <div className="card">
-      <div className="card-head"><h3>Кривая</h3><span className="hint">по оси — номер сделки; {mode === 'r' ? 'накопленный R за вычетом комиссии' : `счёт ${money(bt.start_balance, bt.currency, { int: true })}, риск ${pct(bt.risk_pct, 2)} ${bt.compounding ? 'от текущего' : 'от стартового'}`}</span>
-        <div className="right"><div className="seg"><button className={mode === 'r' ? 'on' : ''} onClick={() => setMode('r')}>R</button>
-          <button className={mode === 'balance' ? 'on' : ''} onClick={() => setMode('balance')}>Счёт</button></div></div></div>
+      <div className="card-head"><h3>Кривая</h3><span className="hint">накопленный R{bt.fee_r ? ' за вычетом комиссии' : ''}; по оси — номер сделки</span></div>
       <EChart option={option} height={260} ariaLabel="Кривая бэктеста" />
+    </div>
+  )
+}
+
+const rr = (v: number) => rMult(v)
+
+/** Вердикт: работает ли стратегия — по 95% доверительному интервалу матожидания. */
+function VerdictCard({ v }: { v: Verdict }) {
+  const meta = VERDICT[v.status]
+  const text: Record<VerdictStatus, ReactNode> = {
+    works: <>С 95% уверенностью матожидание выше нуля: истинное значение — от {rr(v.ci_low)} до {rr(v.ci_high)} на сделку. Плюс не случаен.</>,
+    likely: <>Матожидание выше нуля даже по нижней границе ({rr(v.ci_low)}), но сделок всего {v.trades} — доберите хотя бы до 30, чтобы исключить везение.</>,
+    unproven: <>Плюс есть ({rr(v.ev)} на сделку), но пока он может быть случайностью: истинное матожидание где-то от {rr(v.ci_low)} до {rr(v.ci_high)}.
+      {v.more ? <> Чтобы подтвердить, нужно ещё ≈ {v.more} сделок с такими же результатами.</> : null}</>,
+    weak: <>Матожидание {rr(v.ev)} — стратегия в среднем не зарабатывает. Даже в лучшем случае (до {rr(v.ci_high)}) плюс небольшой.</>,
+    fails: <>Даже верхняя граница матожидания ({rr(v.ci_high)}) ниже нуля — стратегия теряет на каждой сделке в среднем {rr(v.ev)}.</>,
+    few: <>Сделок {v.trades} — для вывода мало. Запишите хотя бы 10, а лучше 30 и больше.</>,
+  }
+  // шкала R: интервал матожидания, точка — текущее, вертикаль — ноль
+  const lo = Math.min(v.ci_low, -0.25), hi = Math.max(v.ci_high, 0.25)
+  const pad = (hi - lo) * 0.08
+  const X = (x: number) => `${((x - lo + pad) / (hi - lo + 2 * pad)) * 100}%`
+  return (
+    <div className={`card verdict ${meta.tone}`}>
+      <div className="verdict-head"><span className={`verdict-chip ${meta.tone}`}>{meta.label}</span>
+        <span className="small muted">{v.trades} сделок · матожидание {rr(v.ev)} · 95% интервал {rr(v.ci_low)} … {rr(v.ci_high)}</span></div>
+      <p style={{ margin: '8px 0 12px' }}>{text[v.status]}</p>
+      {v.status !== 'few' && (
+        <div className="ci-scale" aria-label={`Матожидание ${rr(v.ev)}, интервал от ${rr(v.ci_low)} до ${rr(v.ci_high)}`}>
+          <i className="ci-zero" style={{ left: X(0) }}><span>0</span></i>
+          <i className={`ci-band ${meta.tone}`} style={{ left: X(v.ci_low), width: `calc(${X(v.ci_high)} - ${X(v.ci_low)})` }} />
+          <i className="ci-dot" style={{ left: X(v.ev) }} />
+          <span className="ci-lab" style={{ left: X(v.ci_low) }}>{rr(v.ci_low)}</span>
+          <span className="ci-lab" style={{ left: X(v.ci_high) }}>{rr(v.ci_high)}</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -271,6 +305,7 @@ export default function BacktestPage() {
       <div className="stack">
         <TradeEntry bt={bt} editing={editing} onDone={() => setEditing(null)} />
         {!h.trades ? <Empty>Запишите первую сделку — статистика появится сразу.</Empty> : <>
+          {st.verdict && <VerdictCard v={st.verdict} />}
           <div className="tiles6">
             <Tile label="Сделок" prev={<>{h.first ? `${fmtDate(h.first)} — ${fmtDate(h.last)}` : ''}{h.per_month ? ` · ${num(h.per_month, 1)} в мес.` : ''}</>}>{h.trades}</Tile>
             <Tile label="Win rate · матожидание" title="Win rate без безубытков (|R| ≤ 0,05); матожидание — средний R на сделку после комиссии"
@@ -279,10 +314,10 @@ export default function BacktestPage() {
             <Tile label="Профит-фактор · payoff" title="Сумма прибыльных R к сумме убыточных; payoff — средняя прибыль к среднему убытку"
               prev={<>ср. прибыль {rMult(h.avg_win_r)} · убыток {rMult(h.avg_loss_r)}{h.avg_planned_rr != null ? ` · план RR ${num(h.avg_planned_rr, 2)}` : ''}</>}>
               {h.profit_factor != null ? num(h.profit_factor, 2) : '—'} <small className="muted">{h.payoff != null ? num(h.payoff, 2) : '—'}</small></Tile>
-            <Tile label="Итог" prev={<>{money(st.account.pnl, bt.currency, { sign: true, int: true })} · {pct(st.account.return, 1, true)} к счёту</>}>
+            <Tile label="Итог" prev={<>{h.best ? `лучшая ${rMult(h.best.r)}` : ''}{h.worst ? ` · худшая ${rMult(h.worst.r)}` : ''}</>}>
               <span className={cls(h.sum_r)}>{rMult(h.sum_r)}</span></Tile>
-            <Tile label="Просадка" title="Самое глубокое падение от максимума: в R и в процентах симулированного счёта"
-              prev={<>{pct(st.account.max_dd_pct, 1)} счёта · {h.drawdown.r < 0 ? (h.drawdown.recovered ? 'отыграна' : 'не отыграна') : 'не было'}</>}>
+            <Tile label="Просадка" title="Самое глубокое падение накопленного R от максимума"
+              prev={<>{h.drawdown.r < 0 ? (h.drawdown.recovered ? 'отыграна' : 'не отыграна') : 'не было'}</>}>
               <span className={cls(h.drawdown.r)}>{rMult(h.drawdown.r)}</span></Tile>
             <Tile label="Серии" title="Самые длинные серии прибыльных и убыточных сделок подряд" prev={<>подряд: прибыльных · убыточных</>}>
               <span className="pos">{h.win_streak}</span> <small className="neg">{h.loss_streak}</small></Tile>
@@ -293,7 +328,6 @@ export default function BacktestPage() {
               prev={mc ? <>серия убытков до {mc.streak_95} · в половине случаев {rMult(mc.dd_median)}</> : 'нужно ≥ 10 сделок'}>
               {mc ? <span className="neg">{rMult(mc.dd_95)}</span> : '—'}</Tile>
           </div>
-          {h.trades < 30 && <div className="warn-box small">Сделок пока {h.trades} — для выводов нужно хотя бы 30–50, иначе цифры сильно зависят от случая.</div>}
           <Curve bt={bt} />
           <div className="card">
             <div className="card-head"><h3>Сделка за сделкой</h3><span className="hint">R каждой сделки; клик — изменить</span></div>
