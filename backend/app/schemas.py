@@ -376,6 +376,40 @@ class FinWishIn(BaseModel):
         return [round(a, 5) for a in v]
 
 
+class HabitIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    emoji: str | None = Field(default=None, max_length=16)
+    color: str | None = Field(default=None, max_length=16)
+    time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    weekdays: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6], min_length=1)
+    target: int = Field(default=1, ge=1, le=100)
+    start_date: date | None = None
+    position: int = 0
+    archived: bool = False
+
+    @field_validator("weekdays")
+    @classmethod
+    def _days(cls, v: list[int]) -> list[int]:
+        if any(d < 0 or d > 6 for d in v):
+            raise ValueError("дни недели — от 0 (пн) до 6 (вс)")
+        return sorted(set(v))
+
+
+class HabitLogIn(BaseModel):
+    day: date
+    value: int = Field(ge=0, le=100)
+
+
+class TaskIn(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    notes: str | None = None
+    due: date | None = None
+    priority: int = Field(default=0, ge=0, le=3)
+    list_name: str | None = Field(default=None, max_length=64)
+    position: int = 0
+    done: bool = False
+
+
 class BacktestIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     setup_id: int | None = None

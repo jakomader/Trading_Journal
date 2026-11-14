@@ -479,6 +479,46 @@ class FinPeriodGoal(Base):
     target: Mapped[float] = mapped_column(Float)
 
 
+class Habit(Base):
+    """Привычка или пункт распорядка дня (если задано время): в какие дни недели, сколько раз в день."""
+    __tablename__ = "habits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    emoji: Mapped[str | None] = mapped_column(String(16))
+    color: Mapped[str | None] = mapped_column(String(16))
+    time: Mapped[str | None] = mapped_column(String(5))  # "07:30" — пункт распорядка; None — в течение дня
+    weekdays: Mapped[list] = mapped_column(JSON, default=lambda: [0, 1, 2, 3, 4, 5, 6])  # 0 — понедельник
+    target: Mapped[int] = mapped_column(Integer, default=1)  # раз в день: 8 стаканов воды
+    start_date: Mapped[date] = mapped_column(Date)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
+
+
+class HabitLog(Base):
+    """Отметка привычки за день: сколько раз выполнено."""
+    __tablename__ = "habit_logs"
+    __table_args__ = (UniqueConstraint("habit_id", "day", name="uq_habit_log_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    habit_id: Mapped[int] = mapped_column(ForeignKey("habits.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    value: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class Task(Base):
+    """Задача: срок, приоритет, список; done_at — когда выполнена."""
+    __tablename__ = "tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(300))
+    notes: Mapped[str | None] = mapped_column(Text)
+    due: Mapped[date | None] = mapped_column(Date)
+    priority: Mapped[int] = mapped_column(Integer, default=0)  # 0 — обычная … 3 — срочно
+    list_name: Mapped[str | None] = mapped_column(String(64))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
+
+
 class Backtest(Base):
     """Бэктест: проверка сетапа на истории, всё в R; сделки — в backtest_trades."""
     __tablename__ = "backtests"

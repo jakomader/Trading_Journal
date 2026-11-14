@@ -30,6 +30,7 @@ import ThreeFloors from './components/fin/ThreeFloors'
 import Wishes from './pages/fin/Wishes'
 import Backtests from './pages/Backtests'
 import BacktestPage from './pages/BacktestPage'
+import Planner from './pages/Planner'
 import RecurringPage from './pages/fin/Recurring'
 import Wallets from './pages/fin/Wallets'
 import { AppProvider, ToastProvider } from './store'
@@ -66,6 +67,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="limits" element={<Limits />} />
                 <Route path="goals" element={<Goals />} />
                 <Route path="notes" element={<Notes />} />
+                <Route path="planner" element={<Planner />} />
                 <Route path="backtests" element={<Backtests />} />
                 <Route path="backtests/:id" element={<BacktestPage />} />
                 <Route path="notes/new" element={<NoteEditor />} />

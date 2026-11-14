@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  BookOpen, BriefcaseBusiness, Building2, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileChartColumn, FileSpreadsheet, FlaskConical, Goal, HandCoins, Landmark, LayoutDashboard, List, NotebookPen, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Wallet, WalletCards,
+  BookOpen, BriefcaseBusiness, Building2, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileChartColumn, FileSpreadsheet, FlaskConical, Goal, HandCoins, Landmark, LayoutDashboard, List, ListChecks, NotebookPen, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Wallet, WalletCards,
   Gem,
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -27,6 +27,7 @@ const NAV: { caption: string; items: NavItem[] }[] = [
       { to: '/fin/periods', label: 'Периоды и цели', icon: <CalendarRange size={20} /> },
       { to: '/fin/floors', label: 'Три этажа денег', icon: <Building2 size={20} /> },
       { to: '/fin/wishes', label: 'Цели-покупки', icon: <Gem size={20} /> },
+      { to: '/planner', label: 'Привычки и задачи', icon: <ListChecks size={20} /> },
     ],
   },
   {
