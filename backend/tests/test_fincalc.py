@@ -176,25 +176,35 @@ def test_passive_goal_math():
     assert fc.grow(1_000_000, 0.03, s, 100_000) <= 24 < fc.grow(1_000_000, 0.03, s * 0.9, 100_000)
 
 
-def test_passive_metrics():
-    """Пассивное = трейдинг + доходы от капитала; активное — зарплата; % на месяц — от капитала на начало месяца."""
+def test_income_goal_and_capital_change():
+    """Доход = работа + трейдинг + доходы от капитала; капиталу нужно добрать цель за вычетом ожидаемой зарплаты."""
     today = date.today()
     ms = date(today.year, today.month, 1)
     prev = (ms - timedelta(days=1)).replace(day=1)
+    p0 = datetime.combine(prev, datetime.min.time())
     b = fc.Book(
         wallets=[fc.WalletIn(1, "Карта", "RUB", 1_000_000, prev - timedelta(days=60))],
         trading=[fc.TradingIn(1, "Счёт", "RUB", True, prev - timedelta(days=60), 1_000_000,
-                              pnl=((datetime.combine(prev, datetime.min.time()) + timedelta(days=3), 40_000),
-                                   (datetime.combine(ms, datetime.min.time()), 10_000)))],
-        ops=[fc.OpIn(1, datetime.combine(prev, datetime.min.time()) + timedelta(days=4), "income", 200_000, wallet_id=1, category="Зарплата"),
-             fc.OpIn(2, datetime.combine(prev, datetime.min.time()) + timedelta(days=5), "income", 10_000, wallet_id=1, category="Дивиденды и купоны"),
-             fc.OpIn(3, datetime.combine(prev, datetime.min.time()) + timedelta(days=6), "expense", 120_000, wallet_id=1, category="Еда")],
+                              pnl=((p0 + timedelta(days=3), 40_000), (datetime.combine(ms, datetime.min.time()), 10_000)))],
+        ops=[fc.OpIn(1, p0 + timedelta(days=4), "income", 200_000, wallet_id=1, category="Зарплата"),
+             fc.OpIn(2, p0 + timedelta(days=5), "income", 10_000, wallet_id=1, category="Дивиденды и купоны"),
+             fc.OpIn(3, p0 + timedelta(days=6), "expense", 120_000, wallet_id=1, category="Еда")],
     )
-    m = fc.passive_metrics(b, rub, today, 100_000)
-    last = m["months"][-2]
-    assert last["passive"] == 50_000 and last["active"] == 200_000 and last["expense"] == 120_000
+    g = fc.income_goal(b, rub, today, 300_000)
+    last = g["months"][-2]
+    assert (last["work"], last["trading"], last["from_capital"], last["total"]) == (200_000, 40_000, 10_000, 250_000)
     assert last["yield"] == pytest.approx(50_000 / 2_000_000)
-    cur = m["month"]
-    assert cur["passive"] == 10_000 and cur["remaining"] == 90_000
-    assert cur["need_pct"] == pytest.approx(100_000 / 2_130_000)  # капитал на начало месяца
-    assert m["pace"]["saving"] == 80_000 and m["pace"]["months"] is not None
+    cur = g["month"]
+    assert cur["total"] == 10_000 and cur["remaining"] == 290_000
+    # зарплата этого месяца ещё не пришла — ждём среднюю 200 000; капиталу нужно 100 000 от капитала на начало месяца
+    assert cur["work_expected"] == 200_000 and cur["capital_month_pct"] == pytest.approx(100_000 / 2_130_000)
+    assert cur["capital_left"] == 90_000
+    assert g["pace"]["saving"] == 80_000 and g["pace"]["need_from_capital"] == 100_000 and g["pace"]["months"] is not None
+
+    ch = fc.capital_change(b, rub, today)
+    month = ch["windows"][1]
+    assert month["label"] == "Месяц"
+    prev_row = ch["months"][-2]
+    assert prev_row["delta"] == pytest.approx(130_000) and prev_row["savings"] == 90_000 and prev_row["trading"] == 40_000
+    assert prev_row["other"] == pytest.approx(0) and prev_row["pct"] == pytest.approx(130_000 / 2_000_000)
+    assert ch["drawdown"]["max"] == 0 and ch["best"]["start"] == prev

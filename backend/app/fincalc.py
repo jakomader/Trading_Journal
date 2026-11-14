@@ -62,6 +62,7 @@ class TradingIn:
     initial: float
     pnl: tuple[tuple[datetime, float], ...] = ()  # результат сделок
     flows: tuple[tuple[datetime, float], ...] = ()  # пополнения (+) / выводы и выплаты (−)
+    external: tuple[tuple[datetime, float], ...] = ()  # из них — не переводом из кошелька (деньги извне / наружу)
 
 
 @dataclass(frozen=True)
@@ -455,33 +456,43 @@ def iter_categories(items: Iterable[dict], key: str) -> Sequence[str]:
     return sorted(cats, key=lambda k: -cats[k])
 
 
-# --- Пассивный доход: цель, темп, сроки --------------------------------------------------------------------
+# --- Цель дохода в месяц и изменение капитала ---------------------------------------------------------------
 
-PASSIVE_CATEGORIES = ("Дивиденды и купоны", "Кэшбэк и проценты", "Инвестиции (фондовый рынок)", "Крипто-трейдинг (доп.)",
+# Доходы этих категорий (и любые доходы, привязанные к инвест-позиции) приносит капитал, а не работа
+CAPITAL_CATEGORIES = ("Дивиденды и купоны", "Кэшбэк и проценты", "Инвестиции (фондовый рынок)", "Крипто-трейдинг (доп.)",
                       OUTSIDE_PAYOUT)
 MAX_MONTHS = 600
 
 
-def passive_month(book: Book, rate: RateFn, ms: date, until: datetime, cats: Sequence[str]) -> dict:
-    """Месяц: пассивный доход (трейдинг + доходы от капитала), активный доход, расходы, капитал на начало, ₽."""
+def _add_months(d: date, n: int) -> date:
+    m = d.month - 1 + n
+    y, m = d.year + m // 12, m % 12 + 1
+    return date(y, m, min(d.day, calc.month_end(date(y, m, 1)).day))
+
+
+def capital_start(book: Book, rate: RateFn, ps: date, pe: date) -> float:
+    """Капитал на начало периода, включая начальные остатки заведённого внутри периода (это не прирост)."""
+    return capital_at(book, rate, _start_of(ps) - timedelta(microseconds=1)) + opening_in(book, rate, ps, pe)
+
+
+def income_month(book: Book, rate: RateFn, ms: date, until: datetime) -> dict:
+    """Месяц: весь доход = работа и прочее + трейдинг + доходы от капитала; расходы; капитал на начало, ₽."""
     start, end = _start_of(ms), min(_end_of(calc.month_end(ms)), until)
     f = flows_in(book, rate, start, end)
-    from_capital = 0.0
-    for o in book.ops:  # доходы, привязанные к позиции (купоны, дивиденды), — пассивные при любой категории
-        if start <= o.at <= end and o.kind == INCOME and o.holding_id and (o.category or "Прочее") not in cats:
+    from_capital = sum(v for c, v in f["income"].items() if c in CAPITAL_CATEGORIES)
+    for o in book.ops:  # купоны и дивиденды, привязанные к позиции, — доход от капитала при любой категории
+        if start <= o.at <= end and o.kind == INCOME and o.holding_id and (o.category or "Прочее") not in CAPITAL_CATEGORIES:
             from_capital += op_rub(o, book, rate)
-    from_capital += sum(v for c, v in f["income"].items() if c in cats)
     income = sum(f["income"].values())
-    expense = sum(f["expense"].values())
-    cap0 = capital_at(book, rate, start - timedelta(microseconds=1)) + opening_in(book, rate, ms, calc.month_end(ms))
-    passive = f["trading"] + from_capital
-    return {"start": ms, "label": calc.period_label("month", ms), "trading": f["trading"], "from_capital": from_capital,
-            "passive": passive, "active": income - from_capital, "expense": expense, "capital_start": cap0,
-            "yield": passive / cap0 if cap0 > 0 else None}
+    cap0 = capital_start(book, rate, ms, calc.month_end(ms))
+    earned = f["trading"] + from_capital
+    return {"start": ms, "label": calc.period_label("month", ms), "work": income - from_capital, "trading": f["trading"],
+            "from_capital": from_capital, "total": income + f["trading"], "expense": sum(f["expense"].values()),
+            "capital_start": cap0, "yield": earned / cap0 if cap0 > 0 else None}
 
 
 def grow(capital: float, y: float, saving: float, goal: float) -> int | None:
-    """Месяцев, пока капитал × месячная доходность не дорастёт до цели; доход реинвестируется, сбережения добавляются."""
+    """Месяцев, пока капитал × месячная доходность не дорастёт до goal; доход капитала реинвестируется, сбережения добавляются."""
     c = capital
     for m in range(MAX_MONTHS + 1):
         if c * y >= goal:
@@ -493,7 +504,9 @@ def grow(capital: float, y: float, saving: float, goal: float) -> int | None:
 
 
 def yield_for(capital: float, saving: float, goal: float, months: int) -> float | None:
-    """Какая месячная доходность нужна, чтобы выйти на цель за months месяцев (поиск делением пополам)."""
+    """Какая месячная доходность капитала нужна, чтобы выйти на goal за months месяцев (поиск делением пополам)."""
+    if goal <= 0:
+        return 0.0
     if months <= 0 or capital <= 0 and saving <= 0:
         return None
     lo, hi = 0.0, 1.0
@@ -511,13 +524,15 @@ def yield_for(capital: float, saving: float, goal: float, months: int) -> float 
 
 
 def saving_for(capital: float, y: float, goal: float, months: int) -> float | None:
-    """Сколько откладывать в месяц при доходности y, чтобы выйти на цель за months месяцев."""
+    """Сколько откладывать в месяц при доходности y, чтобы выйти на goal за months месяцев."""
+    if goal <= 0:
+        return 0.0
     if y <= 0 or months <= 0:
         return None
-    lo, hi = 0.0, goal / y  # с таким взносом капитал за 1 месяц дорастёт до нужного
     free = grow(capital, y, 0.0, goal)
     if free is not None and free <= months:
         return 0.0
+    lo, hi = 0.0, goal / y
     for _ in range(60):
         mid = (lo + hi) / 2
         n = grow(capital, y, mid, goal)
@@ -528,9 +543,8 @@ def saving_for(capital: float, y: float, goal: float, months: int) -> float | No
     return hi
 
 
-def _avg_tail(xs: Sequence[float], n: int) -> float | None:
-    tail = list(xs)[-n:]
-    return sum(tail) / len(tail) if tail else None
+def _avg(xs: Sequence[float]) -> float:
+    return sum(xs) / len(xs) if xs else 0.0
 
 
 def _median(xs: Sequence[float]) -> float | None:
@@ -541,71 +555,121 @@ def _median(xs: Sequence[float]) -> float | None:
     return s[k] if len(s) % 2 else (s[k - 1] + s[k]) / 2
 
 
-def passive_metrics(book: Book, rate: RateFn, today: date, goal: float, cats: Sequence[str] = PASSIVE_CATEGORIES,
-                    goal_date: date | None = None, scenarios: Sequence[float] = (0.01, 0.02, 0.03, 0.05)) -> dict:
-    """Цель пассивного дохода в месяц: где я сейчас, сколько процентов нужно в этом месяце и когда выйду на цель."""
+def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: date | None = None,
+                scenarios: Sequence[float] = (0.01, 0.02, 0.03, 0.05)) -> dict:
+    """Цель дохода в месяц: сколько уже в этом месяце, сколько % капитала нужно добрать, когда выйду на цель.
+
+    Модель срока: доход = работа (средний) + капитал × доходность. Капитал растёт на свою доходность
+    и на сбережения от работы (работа − расходы). Цель достигнута, когда работа + капитал × доходность ≥ цели."""
     now = datetime.now()
     parts = capital_parts(book, rate, None, market=True)
     capital = parts.total_rub
     trading_cap = sum(v * rate(today, book.trading_by_id[i].currency) for i, v in parts.trading.items())
-    # месяцы с начала учёта, но не больше 13 (текущий + 12 полных)
     ms_now = date(today.year, today.month, 1)
     months, m = [], max(date(book.start.year, book.start.month, 1), _add_months(ms_now, -12))
     while m <= ms_now:
-        months.append(passive_month(book, rate, m, now, cats))
+        months.append(income_month(book, rate, m, now))
         m = _add_months(m, 1)
     cur, full = months[-1], months[:-1]
+    lived = [x for x in full if x["total"] or x["expense"]]  # пустые месяцы в начале учёта не размывают темп
+    basis = lived[-6:] or [cur]
+    y = _median([x["yield"] for x in basis if x["yield"] is not None]) or 0.0
+    work = _avg([x["work"] for x in basis])
+    expense = _avg([x["expense"] for x in basis])
+    saving = work - expense
+    avg_total = _avg([x["total"] for x in basis])
+    need_from_capital = max(goal - work, 0.0)
+    n = grow(capital, y, saving, need_from_capital) if y > 0 or need_from_capital == 0 else None
     # этот месяц
     me = calc.month_end(ms_now)
     days_left = (me - today).days + 1
-    tdays_left = sum(1 for i in range(days_left) if (today + timedelta(days=i)).weekday() < 5)
-    remaining = max(goal - cur["passive"], 0.0)
+    tdays = sum(1 for i in range(days_left) if (today + timedelta(days=i)).weekday() < 5)
+    remaining = max(goal - cur["total"], 0.0)
+    work_expected = max(cur["work"], work)  # зарплата обычно приходит в течение месяца — ждём хотя бы среднюю
+    from_capital_left = max(goal - work_expected - cur["trading"] - cur["from_capital"], 0.0)
     base = cur["capital_start"] if cur["capital_start"] > 0 else capital
     month = {
-        **cur, "goal": goal, "share": cur["passive"] / goal if goal else None, "remaining": remaining,
-        "need_pct": goal / base if base > 0 else None,  # от капитала на начало месяца — сколько процентов нужно за месяц
-        "need_pct_trading": goal / trading_cap if trading_cap > 0 else None,
-        "remaining_pct": remaining / capital if capital > 0 else None,
-        "remaining_pct_trading": remaining / trading_cap if trading_cap > 0 else None,
-        "days_left": days_left, "trading_days_left": tdays_left,
-        "per_day": remaining / tdays_left if tdays_left else None,
-        "per_day_pct": remaining / tdays_left / capital if tdays_left and capital > 0 else None,
+        **cur, "goal": goal, "share": cur["total"] / goal if goal else None, "remaining": remaining,
+        "work_expected": work_expected, "capital_month_pct": max(goal - work_expected, 0.0) / base if base > 0 else None,
+        "capital_month_pct_trading": max(goal - work_expected, 0.0) / trading_cap if trading_cap > 0 else None,
+        "capital_left": from_capital_left, "capital_left_pct": from_capital_left / capital if capital > 0 else None,
+        "capital_left_pct_trading": from_capital_left / trading_cap if trading_cap > 0 else None,
+        "days_left": days_left, "trading_days_left": tdays,
+        "per_day": from_capital_left / tdays if tdays else None,
+        "per_day_pct_trading": from_capital_left / tdays / trading_cap if tdays and trading_cap > 0 else None,
     }
-    # темп: по полным месяцам (если их нет — по текущему)
-    lived = [x for x in full if x["active"] or x["expense"] or x["passive"]]  # пустые месяцы в начале учёта не размывают темп
-    basis = lived[-6:] or [cur]
-    yields = [x["yield"] for x in basis if x["yield"] is not None]
-    y = _median(yields) or 0.0
-    saving = _avg_tail([x["active"] - x["expense"] for x in basis], 6) or 0.0
-    avg_passive = _avg_tail([x["passive"] for x in basis], 6) or 0.0
-    avg_expense = _avg_tail([x["expense"] for x in basis], 6) or 0.0
-    n = grow(capital, y, saving, goal) if y > 0 else None
-    eta = _add_months(today, n) if n is not None else None
 
     def scen(yy: float) -> dict:
-        k = grow(capital, yy, saving, goal)
-        return {"yield": yy, "capital_needed": goal / yy, "months": k, "date": _add_months(today, k) if k is not None else None}
+        k = grow(capital, yy, saving, need_from_capital)
+        return {"yield": yy, "capital_needed": need_from_capital / yy, "months": k,
+                "date": _add_months(today, k) if k is not None else None}
 
     target = None
     if goal_date and goal_date > today:
         left = (goal_date.year - today.year) * 12 + goal_date.month - today.month
-        need_y = yield_for(capital, saving, goal, left)
+        need_y = yield_for(capital, saving, need_from_capital, left)
         target = {"date": goal_date, "months": left, "yield": need_y,
-                  "capital_needed": goal / need_y if need_y else None,
-                  "saving_needed": saving_for(capital, y, goal, left) if y > 0 else None}
+                  "saving_needed": saving_for(capital, y, need_from_capital, left) if y > 0 else None}
     return {
-        "goal": goal, "goal_date": goal_date, "capital": capital, "trading_capital": trading_cap, "categories": list(cats),
+        "goal": goal, "goal_date": goal_date, "capital": capital, "trading_capital": trading_cap,
         "month": month, "months": months,
-        "pace": {"months_used": len(basis), "yield": y, "saving": saving, "avg_passive": avg_passive, "avg_expense": avg_expense,
-                 "share_of_goal": avg_passive / goal if goal else None,
-                 "independence": avg_passive / avg_expense if avg_expense > 0 else None,
-                 "capital_needed": goal / y if y > 0 else None, "months": n, "date": eta},
-        "scenarios": [scen(s) for s in sorted({*scenarios, *([round(y, 4)] if y > 0 else [])})],
+        "pace": {"months_used": len(basis), "avg_total": avg_total, "share_of_goal": avg_total / goal if goal else None,
+                 "work": work, "expense": expense, "saving": saving, "yield": y, "need_from_capital": need_from_capital,
+                 "capital_needed": need_from_capital / y if y > 0 else None, "months": n,
+                 "date": _add_months(today, n) if n is not None else None},
+        "scenarios": [scen(s) for s in sorted({*scenarios, *([round(y, 4)] if y > 0 else [])})] if need_from_capital > 0 else [],
         "target": target,
     }
 
 
-def _add_months(d: date, n: int) -> date:
-    m = d.month - 1 + n
-    y, m = d.year + m // 12, m % 12 + 1
-    return date(y, m, min(d.day, calc.month_end(date(y, m, 1)).day))
+def capital_change(book: Book, rate: RateFn, today: date) -> dict:
+    """Как менялся капитал: за окна (неделя…всё время) и по месяцам — сколько дали сбережения, трейдинг, ввод/вывод
+    денег на торговые счета извне и прочее (переоценка инвестиций, курсы валют); просадка от пика, лучший и худший месяц."""
+    now = datetime.now()
+    cap_now = capital_parts(book, rate, None, market=True).total_rub
+
+    def split(ps: date, end: datetime, cap0: float, cap1: float) -> dict:
+        start = _start_of(ps)
+        f = flows_in(book, rate, start, end)
+        savings = sum(f["income"].values()) - sum(f["expense"].values())
+        moved = sum(v * rate(at.date(), t.currency) for t in book.trading if t.in_capital
+                    for at, v in t.external if start <= at <= end)
+        delta = cap1 - cap0
+        return {"capital_start": cap0, "capital_end": cap1, "delta": delta, "pct": delta / cap0 if cap0 > 0 else None,
+                "savings": savings, "trading": f["trading"], "moved": moved, "other": delta - savings - f["trading"] - moved}
+
+    windows = []
+    for label, days in (("Неделя", 7), ("Месяц", 30), ("Квартал", 91), ("Год", 365), ("Всё время", None)):
+        ps = book.start if days is None else max(today - timedelta(days=days - 1), book.start)
+        windows.append({"label": label, "from": ps, "full": days is None or today - timedelta(days=days - 1) >= book.start,
+                        **split(ps, now, capital_start(book, rate, ps, today), cap_now)})
+    months = []
+    m = date(book.start.year, book.start.month, 1)
+    ms_now = date(today.year, today.month, 1)
+    while m <= ms_now:
+        me = calc.month_end(m)
+        cap1 = cap_now if m == ms_now else capital_at(book, rate, _end_of(me))
+        months.append({"start": m, "label": calc.period_label("month", m), "running": m == ms_now,
+                       **split(m, min(_end_of(me), now), capital_start(book, rate, m, me), cap1)})
+        m = _add_months(m, 1)
+    # просадка капитала от пика — по концам недель и сегодняшнему значению
+    series = [(p["start"], p["capital"]) for p in capital_series(book, rate, "week", today)][:-1] + [(today, cap_now)]
+    peak, peak_at, worst, worst_at, worst_peak = float("-inf"), None, 0.0, None, None
+    for d, v in series:
+        if v > peak:
+            peak, peak_at = v, d
+        dd = (v - peak) / peak if peak > 0 else 0.0
+        if dd < worst:
+            worst, worst_at, worst_peak = dd, d, peak_at
+    done = [x for x in months if not x["running"] and x["pct"] is not None]
+    tail = done[-6:]
+    year = windows[3]
+    return {
+        "capital": cap_now, "windows": windows, "months": months[-24:],
+        "series": [{"date": d, "capital": v} for d, v in series],
+        "drawdown": {"max": worst, "at": worst_at, "from": worst_peak, "peak": peak, "peak_at": peak_at,
+                     "current": (cap_now - peak) / peak if peak > 0 else 0.0},
+        "best": max(done, key=lambda x: x["pct"], default=None), "worst": min(done, key=lambda x: x["pct"], default=None),
+        "avg_delta": _avg([x["delta"] for x in tail]), "avg_pct": _avg([x["pct"] for x in tail]), "avg_months": len(tail),
+        "trading_share_year": year["trading"] / year["delta"] if year["delta"] > 0 else None,
+    }

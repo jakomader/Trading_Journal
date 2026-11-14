@@ -29,7 +29,7 @@ from ..schemas import (
     FinGoalIn,
     FinHoldingIn,
     FinMilestonesIn,
-    FinPassiveGoalIn,
+    FinIncomeGoalIn,
     FinWishIn,
     FinOperationIn,
     FinRecurringIn,
@@ -743,33 +743,32 @@ def overview(date_from: date | None = None, date_to: date | None = None, session
     }
 
 
-def _passive_settings(session: Session) -> tuple[float, date | None, list[str]]:
-    st = settings_svc.get_all(session)
-    gd = st.get("fin_passive_goal_date")
-    return float(st["fin_passive_goal"]), date.fromisoformat(gd) if gd else None, list(st.get("fin_passive_categories") or fc.PASSIVE_CATEGORIES)
-
-
-@router.get("/passive")
-def passive(session: Session = SessionDep):
-    """Цель пассивного дохода: этот месяц, темп, сроки, сценарии доходности."""
+@router.get("/income-goal")
+def income_goal(session: Session = SessionDep):
+    """Цель дохода в месяц: этот месяц, темп, срок выхода на цель, сценарии доходности капитала."""
     ctx = Ctx(session)
-    goal, goal_date, cats = _passive_settings(session)
-    out = fc.passive_metrics(ctx.book, ctx.rate, ctx.today, goal, cats, goal_date)
-    names = session.scalars(select(FinCategory.name).where(FinCategory.kind == "income").order_by(FinCategory.position)).all()
-    return {**out, "income_categories": list(dict.fromkeys([*names, fc.OUTSIDE_PAYOUT]))}
+    st = settings_svc.get_all(session)
+    gd = st.get("fin_income_goal_date")
+    return fc.income_goal(ctx.book, ctx.rate, ctx.today, float(st["fin_income_goal"]), date.fromisoformat(gd) if gd else None)
 
 
-@router.put("/passive")
-def set_passive(data: FinPassiveGoalIn, session: Session = SessionDep):
-    for key, value in (("fin_passive_goal", data.goal), ("fin_passive_goal_date", data.goal_date.isoformat() if data.goal_date else None),
-                       ("fin_passive_categories", data.categories)):
+@router.put("/income-goal")
+def set_income_goal(data: FinIncomeGoalIn, session: Session = SessionDep):
+    for key, value in (("fin_income_goal", data.goal), ("fin_income_goal_date", data.goal_date.isoformat() if data.goal_date else None)):
         row = session.get(Setting, key)
         if row is None:
             session.add(Setting(key=key, value=value))
         else:
             row.value = value
     session.commit()
-    return passive(session)
+    return income_goal(session)
+
+
+@router.get("/capital/change")
+def capital_change(session: Session = SessionDep):
+    """Изменение капитала за периоды и по месяцам: сбережения, трейдинг, переоценка; просадка от пика."""
+    ctx = Ctx(session)
+    return fc.capital_change(ctx.book, ctx.rate, ctx.today)
 
 
 @router.get("/capital")

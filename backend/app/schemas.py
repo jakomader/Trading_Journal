@@ -422,10 +422,9 @@ class BacktestTradeIn(BaseModel):
     comment: str | None = None
 
 
-class FinPassiveGoalIn(BaseModel):
+class FinIncomeGoalIn(BaseModel):
     goal: float = Field(gt=0)
     goal_date: date | None = None
-    categories: list[str] | None = None  # категории доходов, которые считаются пассивными
 
 
 class FinMilestoneIn(BaseModel):

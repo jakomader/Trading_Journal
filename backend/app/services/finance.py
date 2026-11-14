@@ -82,9 +82,11 @@ def _trading_in(session: Session, a: Account) -> fc.TradingIn:
     lg = trades_svc.account_ledger(session, a)
     pnl = tuple((r.trade.entry_at, r.net_base) for r in lg.rows)
     flows = tuple((f.at, f.amount) for f in a.cash_flows)
+    linked = set(session.scalars(select(FinOperation.cash_flow_id).where(FinOperation.cash_flow_id.is_not(None))))
+    external = tuple((f.at, f.amount) for f in a.cash_flows if f.id not in linked)  # не переводом из кошелька — деньги извне
     days = [a.created_at.date()] + [r.day for r in lg.rows] + [f.at.date() for f in a.cash_flows]
     return fc.TradingIn(a.id, a.name, a.base_currency, bool(a.in_capital) and not a.archived, min(days),
-                        a.initial_deposit, pnl, flows)
+                        a.initial_deposit, pnl, flows, external)
 
 
 def op_in(o: FinOperation) -> fc.OpIn:

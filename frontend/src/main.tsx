@@ -27,7 +27,7 @@ import Operations from './pages/fin/Operations'
 import Periods from './pages/fin/Periods'
 import ThreeFloors from './components/fin/ThreeFloors'
 import Wishes from './pages/fin/Wishes'
-import PassivePage from './pages/fin/Passive'
+import Growth from './pages/fin/Growth'
 import Backtests from './pages/Backtests'
 import BacktestPage from './pages/BacktestPage'
 import Planner from './pages/Planner'
@@ -56,7 +56,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="fin/periods" element={<Periods />} />
                 <Route path="fin/floors" element={<ThreeFloors />} />
                 <Route path="fin/wishes" element={<Wishes />} />
-                <Route path="fin/passive" element={<PassivePage />} />
+                <Route path="fin/growth" element={<Growth />} />
                 <Route path="fin/settings" element={<FinSettings />} />
                 <Route path="trading" element={<Dashboard />} />
                 <Route path="trades" element={<Trades />} />
