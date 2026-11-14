@@ -343,7 +343,7 @@ function FinanceIO() {
             <a className="btn btn-primary" href={downloadUrl('/api/fin/export/xlsx', { date_from: range.from, date_to: range.to })}><Download size={15} /> Отчёт Excel</a>
           </div>
           <div className="small muted">Листы как в книге: Дашборд, Цели, Операции, Неделя, Квартал, Год — плюс Месяц, кошельки, торговые счета,
-            бюджеты, регулярные платежи, долги и инвестиции. Трейдинг — по журналу сделок. Пустые даты — весь период.</div>
+            бюджеты, регулярные платежи и инвестиции. Трейдинг — по журналу сделок. Пустые даты — весь период.</div>
         </div>
         <div className="stack">
           <b className="small">Импорт книги</b>

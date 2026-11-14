@@ -16,7 +16,6 @@ from ..models import (
     CashFlow,
     FinBudget,
     FinCategory,
-    FinDebt,
     FinHolding,
     FinOperation,
     FinPeriodGoal,
@@ -91,7 +90,7 @@ def _trading_in(session: Session, a: Account) -> fc.TradingIn:
 def op_in(o: FinOperation) -> fc.OpIn:
     return fc.OpIn(id=o.id, at=o.at, kind=o.kind, amount=o.amount, wallet_id=o.wallet_id, flow=o.flow,
                    category=o.category.name if o.category else None, to_wallet_id=o.to_wallet_id,
-                   to_amount=o.to_amount, trading_account_id=o.trading_account_id, debt_id=o.debt_id,
+                   to_amount=o.to_amount, trading_account_id=o.trading_account_id,
                    holding_id=o.holding_id, quantity=o.quantity)
 
 
@@ -102,8 +101,6 @@ def build_book(session: Session) -> fc.Book:
                  for w in wallets],
         ops=[op_in(o) for o in session.scalars(select(FinOperation)).unique()],
         trading=[_trading_in(session, a) for a in session.scalars(select(Account))],
-        debts=[fc.DebtIn(d.id, d.name, d.direction, d.currency, d.initial_balance, d.opened_at)
-               for d in session.scalars(select(FinDebt))],
         holdings=[fc.HoldingIn(h.id, h.name, h.currency, h.price, h.kind) for h in session.scalars(select(FinHolding))],
     )
 

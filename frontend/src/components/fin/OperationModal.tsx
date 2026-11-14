@@ -1,7 +1,7 @@
 import { Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
-import { useCategories, useDebts, useHoldings, useRefreshFin, useWallets, parseNum } from '../../finStore'
+import { useCategories, useHoldings, useRefreshFin, useWallets, parseNum } from '../../finStore'
 import type { OpKind, Operation } from '../../finTypes'
 import { money, toLocalInput } from '../../format'
 import { useAccounts, useToast } from '../../store'
@@ -11,7 +11,6 @@ import { Modal } from '../ui'
 export interface OpPreset {
   kind?: OpKind
   wallet_id?: number
-  debt_id?: number
   holding_id?: number
   flow?: 'in' | 'out'
   trading_account_id?: number
@@ -20,7 +19,7 @@ export interface OpPreset {
 
 const KINDS: { k: OpKind; label: string }[] = [
   { k: 'expense', label: 'Расход' }, { k: 'income', label: 'Доход' }, { k: 'transfer', label: 'Перевод' },
-  { k: 'debt', label: 'Долг' }, { k: 'invest', label: 'Инвестиция' },
+  { k: 'invest', label: 'Инвестиция' },
 ]
 
 /** Источник/получатель перевода: кошелёк «w:id» или торговый счёт «t:id». */
@@ -33,7 +32,6 @@ function endpointOf(o?: Operation, side: 'from' | 'to' = 'from'): string {
 export default function OperationModal({ op, preset, onClose }: { op?: Operation; preset?: OpPreset; onClose: () => void }) {
   const wallets = useWallets().data ?? []
   const cats = useCategories().data ?? []
-  const debts = useDebts().data ?? []
   const holdings = useHoldings().data ?? []
   const accounts = useAccounts().data ?? []
   const refresh = useRefreshFin()
@@ -52,7 +50,6 @@ export default function OperationModal({ op, preset, onClose }: { op?: Operation
     to: op?.kind === 'transfer' ? endpointOf(op, 'to') : preset?.to ?? '',
     to_amount: op?.to_amount != null ? String(op.to_amount) : '',
     payout_account: String(op?.kind === 'income' ? op.trading_account?.id ?? '' : preset?.trading_account_id ?? ''),
-    debt: String(op?.debt?.id ?? preset?.debt_id ?? ''),
     holding: String(op?.holding?.id ?? preset?.holding_id ?? ''),
     flow: (op?.flow ?? preset?.flow ?? 'out') as 'in' | 'out',
     quantity: op?.quantity != null ? String(op.quantity) : '',
@@ -86,7 +83,7 @@ export default function OperationModal({ op, preset, onClose }: { op?: Operation
     const base = {
       at: `${d.at}:00`, kind, amount: parseNum(d.amount), description: d.description || null, comment: d.comment || null,
       wallet_id: null as number | null, to_wallet_id: null as number | null, to_amount: null as number | null,
-      trading_account_id: null as number | null, category_id: null as number | null, debt_id: null as number | null,
+      trading_account_id: null as number | null, category_id: null as number | null,
       holding_id: null as number | null, flow: null as 'in' | 'out' | null, quantity: null as number | null,
     }
     if (kind === 'income' || kind === 'expense') {
@@ -105,7 +102,6 @@ export default function OperationModal({ op, preset, onClose }: { op?: Operation
     } else {
       base.wallet_id = Number(d.wallet)
       base.flow = d.flow
-      if (kind === 'debt') base.debt_id = d.debt ? Number(d.debt) : null
       if (kind === 'invest') {
         base.holding_id = d.holding ? Number(d.holding) : null
         base.quantity = d.quantity ? parseNum(d.quantity) : null
@@ -210,22 +206,6 @@ export default function OperationModal({ op, preset, onClose }: { op?: Operation
           )}
           <div className="span-4 small muted">Перевод между своими счетами не меняет капитал. Пополнение и вывод торгового счёта
             автоматически появятся в его движениях средств.</div>
-        </>}
-
-        {kind === 'debt' && <>
-          {walletSelect()}
-          <div className="field"><label>Долг / кредит</label>
-            <select value={d.debt} onChange={(e) => set({ debt: e.target.value })}>
-              <option value="">—</option>
-              {debts.filter((x) => !x.closed || String(x.id) === d.debt).map((x) => <option key={x.id} value={x.id}>{x.name} · {x.direction === 'borrowed' ? 'я должен' : 'мне должны'}</option>)}
-            </select>
-            {debts.length === 0 && <span className="help">создайте долг в разделе «Долги»</span>}</div>
-          <div className="field span-2"><label>Движение</label>
-            <div className="seg">
-              <button className={d.flow === 'in' ? 'on' : ''} onClick={() => set({ flow: 'in' })}>Деньги получены</button>
-              <button className={d.flow === 'out' ? 'on' : ''} onClick={() => set({ flow: 'out' })}>Деньги отданы</button>
-            </div>
-            <span className="help">взял в долг / получил возврат — «получены»; погасил / дал в долг — «отданы». Проценты — отдельным расходом.</span></div>
         </>}
 
         {kind === 'invest' && <>

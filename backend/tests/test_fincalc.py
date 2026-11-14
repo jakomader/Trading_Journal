@@ -1,7 +1,7 @@
 """Расчёты личных финансов: сверка с книгой «Личные финансы» и юнит-тесты модулей."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import openpyxl
 import pytest
@@ -126,28 +126,20 @@ def test_wallets_transfers_and_fx():
     assert p["other_change"] == pytest.approx(80 * 90)
 
 
-def test_debts_and_investments():
+def test_investments():
     b = fc.Book(
-        wallets=[fc.WalletIn(1, "Карта", "RUB", 0, date(2026, 1, 1))],
-        debts=[fc.DebtIn(1, "Ипотека", "borrowed", "RUB", 0, date(2026, 1, 1)),
-               fc.DebtIn(2, "Другу", "lent", "RUB", 0, date(2026, 1, 1))],
+        wallets=[fc.WalletIn(1, "Карта", "RUB", 500_000, date(2026, 1, 1))],
         holdings=[fc.HoldingIn(1, "SBER", "RUB", price=300)],
-        ops=[fc.OpIn(1, datetime(2026, 1, 2), "debt", 500_000, wallet_id=1, flow="in", debt_id=1),
-             fc.OpIn(2, datetime(2026, 1, 3), "debt", 20_000, wallet_id=1, flow="out", debt_id=1),
-             fc.OpIn(3, datetime(2026, 1, 4), "debt", 10_000, wallet_id=1, flow="out", debt_id=2),
-             fc.OpIn(4, datetime(2026, 1, 5), "invest", 25_000, wallet_id=1, flow="out", holding_id=1, quantity=100),
+        ops=[fc.OpIn(4, datetime(2026, 1, 5), "invest", 25_000, wallet_id=1, flow="out", holding_id=1, quantity=100),
              fc.OpIn(5, datetime(2026, 1, 6), "invest", 13_000, wallet_id=1, flow="in", holding_id=1, quantity=50),
              fc.OpIn(6, datetime(2026, 1, 7), "income", 700, wallet_id=1, holding_id=1, category="Дивиденды и купоны")],
     )
-    assert fc.debt_balance(b, b.debts[0]) == 480_000
-    assert fc.debt_balance(b, b.debts[1]) == 10_000
     pos = fc.position(b, b.holdings[0])
     assert pos.quantity == 50 and pos.cost == 12_500 and pos.realized == 500 and pos.income == 700
     assert pos.value == 15_000 and pos.unrealized == 2_500
     parts = fc.capital_parts(b, rub, market=True)
-    wallet = 500_000 - 20_000 - 10_000 - 25_000 + 13_000 + 700
-    assert parts.total_rub == pytest.approx(wallet + 15_000 + 10_000 - 480_000)
-    # заём и покупки не являются доходом/расходом: итог месяца = только дивиденды
+    assert parts.total_rub == pytest.approx(500_000 - 25_000 + 13_000 + 700 + 15_000)
+    # покупки и продажи не являются доходом/расходом: итог месяца = только дивиденды
     p = fc.period_table(b, rub, "month", None, {}, until=date(2026, 1, 31))[0]
     assert p["result"] == 700
 
@@ -171,3 +163,38 @@ def test_wallet_opened_mid_period_is_not_savings():
     p = fc.period_row(b, rub, "week", date(2026, 10, 4), 4_000)
     assert p["opening"] == 20_807 and p["start_capital"] == 20_807 and p["other_change"] == 0
     assert p["result"] == 0 and p["goal_status"] == "below" and p["goal_progress"] == 0  # ничего не отложено — 0%
+
+
+def test_passive_goal_math():
+    # 1 млн при 5% в месяц без взносов: 1 000 000 × 1,05^n × 0,05 ≥ 100 000 → 1,05^n ≥ 2 → n = 15
+    assert fc.grow(1_000_000, 0.05, 0, 100_000) == 15
+    assert fc.grow(2_000_000, 0.05, 0, 100_000) == 0
+    assert fc.grow(1_000_000, 0.0, 0, 100_000) is None
+    y = fc.yield_for(1_000_000, 0, 100_000, 15)
+    assert y == pytest.approx(0.05, abs=2e-3) and fc.grow(1_000_000, y, 0, 100_000) <= 15
+    s = fc.saving_for(1_000_000, 0.03, 100_000, 24)
+    assert fc.grow(1_000_000, 0.03, s, 100_000) <= 24 < fc.grow(1_000_000, 0.03, s * 0.9, 100_000)
+
+
+def test_passive_metrics():
+    """Пассивное = трейдинг + доходы от капитала; активное — зарплата; % на месяц — от капитала на начало месяца."""
+    today = date.today()
+    ms = date(today.year, today.month, 1)
+    prev = (ms - timedelta(days=1)).replace(day=1)
+    b = fc.Book(
+        wallets=[fc.WalletIn(1, "Карта", "RUB", 1_000_000, prev - timedelta(days=60))],
+        trading=[fc.TradingIn(1, "Счёт", "RUB", True, prev - timedelta(days=60), 1_000_000,
+                              pnl=((datetime.combine(prev, datetime.min.time()) + timedelta(days=3), 40_000),
+                                   (datetime.combine(ms, datetime.min.time()), 10_000)))],
+        ops=[fc.OpIn(1, datetime.combine(prev, datetime.min.time()) + timedelta(days=4), "income", 200_000, wallet_id=1, category="Зарплата"),
+             fc.OpIn(2, datetime.combine(prev, datetime.min.time()) + timedelta(days=5), "income", 10_000, wallet_id=1, category="Дивиденды и купоны"),
+             fc.OpIn(3, datetime.combine(prev, datetime.min.time()) + timedelta(days=6), "expense", 120_000, wallet_id=1, category="Еда")],
+    )
+    m = fc.passive_metrics(b, rub, today, 100_000)
+    last = m["months"][-2]
+    assert last["passive"] == 50_000 and last["active"] == 200_000 and last["expense"] == 120_000
+    assert last["yield"] == pytest.approx(50_000 / 2_000_000)
+    cur = m["month"]
+    assert cur["passive"] == 10_000 and cur["remaining"] == 90_000
+    assert cur["need_pct"] == pytest.approx(100_000 / 2_130_000)  # капитал на начало месяца
+    assert m["pace"]["saving"] == 80_000 and m["pace"]["months"] is not None

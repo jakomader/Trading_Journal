@@ -135,19 +135,6 @@ def test_recurring_auto_create_and_run(client):
     assert date.fromisoformat(s["next_date"]).month != date.today().month
 
 
-def test_debts(client):
-    w = wallet(client)
-    d = client.post("/api/fin/debts", json={"name": "Кредит", "direction": "borrowed", "opened_at": "2026-01-01",
-                                            "monthly_payment": 10_000}).json()
-    op(client, at="2026-01-02T10:00", kind="debt", amount=60_000, wallet_id=w["id"], debt_id=d["id"], flow="in")
-    op(client, at="2026-02-02T10:00", kind="debt", amount=10_000, wallet_id=w["id"], debt_id=d["id"], flow="out")
-    debt = client.get("/api/fin/debts").json()[0]
-    assert debt["balance"] == 50_000 and debt["repaid"] == 10_000 and debt["months_left"] == 5
-    ov = client.get("/api/fin/overview").json()
-    assert ov["capital"] == 0  # 50 000 в кошельке − 50 000 долга
-    assert ov["parts"]["totals"]["liabilities"] == 50_000
-
-
 def test_holdings(client):
     w = wallet(client, initial=100_000)
     h = client.post("/api/fin/holdings", json={"name": "SBER", "kind": "stock"}).json()
@@ -211,7 +198,7 @@ def test_import_finance_workbook_and_export(client):
     wb = openpyxl.load_workbook(io.BytesIO(x.content))
     assert "Фьючерсы" not in wb.sheetnames and "Инструкция" not in wb.sheetnames
     assert wb.sheetnames[:7] == ["Дашборд", "Цели", "Операции", "Неделя", "Месяц", "Квартал", "Год"]
-    assert {"Кошельки", "Трейдинг", "Бюджеты", "Регулярные платежи", "Долги и кредиты", "Инвестиции"} <= set(wb.sheetnames)
+    assert {"Кошельки", "Трейдинг", "Бюджеты", "Регулярные платежи", "Инвестиции"} <= set(wb.sheetnames) and "Долги и кредиты" not in wb.sheetnames
     dash = wb["Дашборд"]
     assert dash["A2"].value.startswith("Отчёт о финансах с 01.01.2025 по 30.09.2026")
     assert dash["B5"].value == 100000 and dash["B8"].value == 97500 and dash["B10"].value == 4700

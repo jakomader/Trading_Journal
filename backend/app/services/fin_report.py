@@ -1,7 +1,7 @@
 """Отчёт Excel по личным финансам «1 в 1» как книга «Личные финансы» (assets/finance_template.xlsx).
 
 Листы шаблона (Дашборд, Цели, Операции, Неделя, Квартал, Год) заполняются готовыми значениями приложения;
-добавлены лист «Месяц» и листы кошельков, капитала, трейдинга, бюджетов, регулярных платежей, долгов, инвестиций.
+добавлены лист «Месяц» и листы кошельков, капитала, трейдинга, бюджетов, регулярных платежей, инвестиций.
 Лист «Фьючерсы» исходной книги не используется: трейдинг — результат журнала сделок по торговым счетам.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import calc, fincalc as fc
-from ..models import Account, FinCategory, FinDebt, FinHolding, FinOperation, FinRecurring, Wallet
+from ..models import Account, FinCategory, FinHolding, FinOperation, FinRecurring, Wallet
 from . import export as ex
 from . import finance as fin
 from .report import Style, _chart_title, _extra_block, _set_ref, _set_title, fill_table
@@ -24,7 +24,7 @@ from .report import Style, _chart_title, _extra_block, _set_ref, _set_title, fil
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "finance_template.xlsx"
 RUB = '#,##0 "₽";[Red]-#,##0 "₽"'
 RUB2 = '#,##0.00 "₽";[Red]-#,##0.00 "₽"'
-OP_RU = {"income": "Доход", "expense": "Расход", "transfer": "Перевод", "debt": "Долг", "invest": "Инвестиция"}
+OP_RU = {"income": "Доход", "expense": "Расход", "transfer": "Перевод", "invest": "Инвестиция"}
 WEEKDAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
 TEMPLATE_INCOME = ["Зарплата", "Инвестиции (фондовый рынок)", "Крипто-трейдинг (доп.)", "Прочее"]
 TRADING_RU = "Результат трейдинга"
@@ -98,14 +98,14 @@ def sheet_operations(d: Data, wb) -> int:
         way = o.wallet.name if o.wallet else (f"Счёт «{o.trading_account.name}»" if o.trading_account else None)
         dest = o.to_wallet.name if o.to_wallet else (
             f"Счёт «{o.trading_account.name}»" if o.trading_account and o.wallet else None)
-        link = o.debt.name if o.debt else o.holding.name if o.holding else None
+        link = o.holding.name if o.holding else None
         flow = {"in": "Поступление", "out": "Списание"}.get(o.flow or "")
         data.append([i, o.at, WEEKDAYS[o.at.weekday()], OP_RU[o.kind], o.category.name if o.category else None,
                      o.description, amount_rub, signed, bal, bal + signed, way, o.comment,
                      ccy, o.amount, d.rate(o.at.date(), ccy), dest, o.to_amount, flow, link, o.quantity])
         bal += signed
     extra = ["Валюта", "Сумма в валюте\nкошелька", "Курс ЦБ,\n₽", "Куда (перевод)", "Зачислено", "Движение",
-             "Долг / позиция", "Количество"]
+             "Позиция", "Количество"]
     fill_table(_Rep, ws, data, 12, extra, [None, ex.NUM, "0.0000", None, ex.NUM, None, None, ex.NUM],
                [8, 14, 10, 22, 12, 12, 22, 11])
     # Подсказки ввода: актуальные типы, категории и кошельки
@@ -225,15 +225,13 @@ def sheet_dashboard(d: Data, wb, n_weeks: int, n_quarters: int) -> None:
     # Дополнительные блоки: состав капитала, валюты, трейдинг по счетам
     p = d.parts
     names = {"w": {w.id: w.name for w in d.book.wallets}, "t": {t.id: t.name for t in d.book.trading},
-             "h": {h.id: h.name for h in d.book.holdings}, "d": {x.id: x.name for x in d.book.debts}}
+             "h": {h.id: h.name for h in d.book.holdings}}
     ccy = {"w": {w.id: w.currency for w in d.book.wallets}, "t": {t.id: t.currency for t in d.book.trading},
-           "h": {h.id: h.currency for h in d.book.holdings}, "d": {x.id: x.currency for x in d.book.debts}}
+           "h": {h.id: h.currency for h in d.book.holdings}}
     rub = lambda k, i, v: d.rub(v, ccy[k][i])  # noqa: E731
     comp = ([(f"Кошелёк «{names['w'][i]}», ₽", rub("w", i, v), RUB) for i, v in p.wallets.items()]
             + [(f"Торговый счёт «{names['t'][i]}», ₽", rub("t", i, v), RUB) for i, v in p.trading.items()]
             + [(f"Инвестиции: {names['h'][i]}, ₽", rub("h", i, v), RUB) for i, v in p.investments.items()]
-            + [(f"Мне должны: {names['d'][i]}, ₽", rub("d", i, v), RUB) for i, v in p.receivables.items()]
-            + [(f"Я должен: {names['d'][i]}, ₽", -rub("d", i, v), RUB) for i, v in p.liabilities.items()]
             + [("Итого капитал, ₽", p.total_rub, RUB)])
     r = _extra_block(_Rep, ws, e1 + 2, "СОСТАВ КАПИТАЛА", comp, 15, 16)
     usd = d.rate(d.end, "USD")
@@ -378,19 +376,6 @@ def sheet_recurring(d: Data, wb) -> None:
            [24, 10, 12, 8, 16, 12, 11, 16, 22, 12, 12, 9, 28])
 
 
-def sheet_debts(d: Data, wb) -> None:
-    data = []
-    for x in d.session.scalars(select(FinDebt).order_by(FinDebt.closed, FinDebt.id)):
-        bal = fc.debt_balance(d.book, d.book.debt_by_id[x.id], d.t1)
-        data.append([x.name, "Я должен" if x.direction == "borrowed" else "Мне должны", x.currency, x.opened_at, x.due_date,
-                     x.initial_balance, bal, d.rub(bal, x.currency), x.interest_rate, x.monthly_payment,
-                     "Да" if x.closed else "Нет", x.comment])
-    _table(wb, "Долги и кредиты", ["Название", "Направление", "Валюта", "Открыт", "Срок", "Начальный\nостаток", "Остаток",
-                                   "Остаток, ₽", "Ставка,\n% годовых", "Платёж\nв месяц", "Закрыт", "Комментарий"],
-           data, [None, None, None, ex.DATE, ex.DATE, ex.NUM, ex.NUM, RUB, ex.PCT, ex.NUM, None, None],
-           [24, 13, 8, 11, 11, 13, 13, 14, 11, 12, 8, 28])
-
-
 def sheet_holdings(d: Data, wb) -> None:
     kinds = {"stock": "Акция", "bond": "Облигация", "fund": "Фонд", "crypto": "Крипта", "deposit": "Вклад", "other": "Другое"}
     data = []
@@ -428,7 +413,6 @@ def build(session: Session, f_from: date | None = None, f_to: date | None = None
     sheet_trading(d, wb)
     sheet_budgets(d, wb)
     sheet_recurring(d, wb)
-    sheet_debts(d, wb)
     sheet_holdings(d, wb)
     for ws in wb.worksheets:
         for row in ws.iter_rows(max_row=min(ws.max_row, 60)):

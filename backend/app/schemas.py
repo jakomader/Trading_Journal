@@ -257,7 +257,7 @@ class CsvCommitIn(BaseModel):
 # --- Личные финансы ------------------------------------------------------------------------------------
 
 WalletKind = Literal["card", "cash", "bank", "broker", "crypto", "other"]
-FinOpKind = Literal["income", "expense", "transfer", "debt", "invest"]
+FinOpKind = Literal["income", "expense", "transfer", "invest"]
 PeriodKind = Literal["week", "month", "quarter", "year"]
 RepeatUnit = Literal["day", "week", "month", "year"]
 HoldingKind = Literal["stock", "bond", "fund", "crypto", "deposit", "other"]
@@ -296,7 +296,6 @@ class FinOperationIn(BaseModel):
     to_wallet_id: int | None = None
     to_amount: float | None = Field(default=None, gt=0)
     trading_account_id: int | None = None
-    debt_id: int | None = None
     holding_id: int | None = None
     quantity: float | None = Field(default=None, ge=0)
 
@@ -320,19 +319,6 @@ class FinRecurringIn(BaseModel):
     end_date: date | None = None
     auto_create: bool = False
     active: bool = True
-    comment: str | None = None
-
-
-class FinDebtIn(BaseModel):
-    name: str = Field(min_length=1, max_length=128)
-    direction: Literal["borrowed", "lent"] = "borrowed"
-    currency: Currency = "RUB"
-    initial_balance: float = 0.0
-    opened_at: date
-    due_date: date | None = None
-    interest_rate: float | None = Field(default=None, ge=0)
-    monthly_payment: float | None = Field(default=None, ge=0)
-    closed: bool = False
     comment: str | None = None
 
 
@@ -434,6 +420,12 @@ class BacktestTradeIn(BaseModel):
     r: float | None = Field(default=None, ge=-100, le=1000)
     tags: list[str] = Field(default_factory=list)
     comment: str | None = None
+
+
+class FinPassiveGoalIn(BaseModel):
+    goal: float = Field(gt=0)
+    goal_date: date | None = None
+    categories: list[str] | None = None  # категории доходов, которые считаются пассивными
 
 
 class FinMilestoneIn(BaseModel):

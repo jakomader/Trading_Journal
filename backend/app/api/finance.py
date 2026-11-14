@@ -1,4 +1,4 @@
-"""Личные финансы: кошельки, операции, бюджеты, регулярные платежи, долги, инвестиции, периоды и капитал."""
+"""Личные финансы: кошельки, операции, бюджеты, регулярные платежи, инвестиции, периоды и капитал."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
@@ -13,7 +13,6 @@ from ..models import (
     Account,
     FinBudget,
     FinCategory,
-    FinDebt,
     FinHolding,
     FinMilestone,
     FinWish,
@@ -22,14 +21,15 @@ from ..models import (
     FinRecurring,
     Instrument,
     Wallet,
+    Setting,
 )
 from ..schemas import (
     FinBudgetIn,
     FinCategoryIn,
-    FinDebtIn,
     FinGoalIn,
     FinHoldingIn,
     FinMilestonesIn,
+    FinPassiveGoalIn,
     FinWishIn,
     FinOperationIn,
     FinRecurringIn,
@@ -43,7 +43,7 @@ from .deps import SessionDep, not_found
 
 router = APIRouter(prefix="/api/fin", tags=["Финансы"])
 
-OP_KINDS = {"income": "Доход", "expense": "Расход", "transfer": "Перевод", "debt": "Долг", "invest": "Инвестиция"}
+OP_KINDS = {"income": "Доход", "expense": "Расход", "transfer": "Перевод", "invest": "Инвестиция"}
 HOLDING_KINDS = {"stock": "Акция", "bond": "Облигация", "fund": "Фонд", "crypto": "Крипта", "deposit": "Вклад",
                  "other": "Другое"}
 UNITS = {"day": "день", "week": "неделя", "month": "месяц", "year": "год"}
@@ -195,7 +195,7 @@ def op_out(o: FinOperation, ctx: Ctx | None = None) -> dict:
         "to_amount": o.to_amount, "to_currency": to_ccy,
         "category": _brief(o.category, "kind"), "description": o.description, "comment": o.comment,
         "trading_account": _brief(o.trading_account, "base_currency"), "cash_flow_id": o.cash_flow_id,
-        "debt": _brief(o.debt, "direction"), "holding": _brief(o.holding, "kind"), "quantity": o.quantity,
+        "holding": _brief(o.holding, "kind"), "quantity": o.quantity,
         "recurring_id": o.recurring_id,
         "amount_rub": ctx.rub(o.amount, ccy, o.at.date()) if ctx else None,
     }
@@ -224,9 +224,9 @@ def _validate(session: Session, data: FinOperationIn) -> FinOperationIn:
     if d.kind in ("income", "expense"):
         _need(d.wallet_id, "Укажите кошелёк")
         _need(d.kind == "income" or acc is None, "Расход не связывается с торговым счётом")
-        d.to_wallet_id = d.debt_id = d.flow = None
+        d.to_wallet_id = d.flow = None
     elif d.kind == "transfer":
-        d.category_id = d.debt_id = d.holding_id = d.flow = None
+        d.category_id = d.holding_id = d.flow = None
         if acc is not None:
             _need(bool(d.wallet_id) != bool(d.to_wallet_id),
                  "Перевод с торговым счётом: укажите либо кошелёк-источник, либо кошелёк-получатель")
@@ -236,14 +236,10 @@ def _validate(session: Session, data: FinOperationIn) -> FinOperationIn:
             src, dst = session.get(Wallet, d.wallet_id), session.get(Wallet, d.to_wallet_id)
             if d.to_amount is None and src.currency != dst.currency:
                 d.to_amount = fin._amount_in(d.amount, src.currency, dst.currency, d.at, session)
-    elif d.kind == "debt":
-        _need(d.wallet_id and d.debt_id and d.flow, "Укажите кошелёк, долг и направление")
-        _get(session, FinDebt, d.debt_id, "Долг")
-        d.trading_account_id = d.to_wallet_id = d.holding_id = None
     elif d.kind == "invest":
         _need(d.wallet_id and d.holding_id and d.flow, "Укажите кошелёк, позицию и направление (покупка/продажа)")
         _get(session, FinHolding, d.holding_id, "Позиция")
-        d.trading_account_id = d.to_wallet_id = d.debt_id = d.category_id = None
+        d.trading_account_id = d.to_wallet_id = d.category_id = None
     if d.holding_id is not None and d.kind not in ("invest", "income"):
         d.holding_id = None
     return d
@@ -269,7 +265,6 @@ def list_operations(
     wallet_id: int | None = None,
     category_id: int | None = None,
     trading_account_id: int | None = None,
-    debt_id: int | None = None,
     holding_id: int | None = None,
     q: str | None = None,
     limit: int = Query(default=200, le=5000),
@@ -289,8 +284,6 @@ def list_operations(
         query = query.where(FinOperation.category_id == category_id)
     if trading_account_id:
         query = query.where(FinOperation.trading_account_id == trading_account_id)
-    if debt_id:
-        query = query.where(FinOperation.debt_id == debt_id)
     if holding_id:
         query = query.where(FinOperation.holding_id == holding_id)
     query = query.order_by(FinOperation.at.desc(), FinOperation.id.desc())
@@ -465,59 +458,6 @@ def skip_recurring(rid: int, session: Session = SessionDep):
         r.active = False
     session.commit()
     return recurring_out(r, session, date.today())
-
-
-# --- Долги и кредиты ----------------------------------------------------------------------------------------
-
-
-def debt_out(d: FinDebt, ctx: Ctx) -> dict:
-    di = ctx.book.debt_by_id.get(d.id) or fc.DebtIn(d.id, d.name, d.direction, d.currency, d.initial_balance, d.opened_at)
-    bal = fc.debt_balance(ctx.book, di)
-    ops = [o for o in ctx.book.ops if o.kind == fc.DEBT and o.debt_id == d.id]
-    got = sum(o.amount for o in ops if o.flow == "in")
-    paid = sum(o.amount for o in ops if o.flow == "out")
-    principal = d.initial_balance + (got if d.direction == "borrowed" else paid)
-    months_left = None
-    if d.monthly_payment and bal > 0:
-        months_left = int(-(-bal // d.monthly_payment))
-    return {"id": d.id, "name": d.name, "direction": d.direction, "currency": d.currency,
-            "initial_balance": d.initial_balance, "opened_at": d.opened_at, "due_date": d.due_date,
-            "interest_rate": d.interest_rate, "monthly_payment": d.monthly_payment, "closed": d.closed,
-            "comment": d.comment, "balance": bal, "balance_rub": ctx.rub(bal, d.currency), "principal": principal,
-            "repaid": principal - bal, "progress": (principal - bal) / principal if principal else None,
-            "operations": len(ops), "months_left": months_left}
-
-
-@router.get("/debts")
-def list_debts(session: Session = SessionDep):
-    ctx = Ctx(session)
-    return [debt_out(d, ctx) for d in session.scalars(select(FinDebt).order_by(FinDebt.closed, FinDebt.id))]
-
-
-@router.post("/debts", status_code=201)
-def create_debt(data: FinDebtIn, session: Session = SessionDep):
-    d = FinDebt(**data.model_dump())
-    session.add(d)
-    session.commit()
-    return debt_out(d, Ctx(session, sync=False))
-
-
-@router.put("/debts/{did}")
-def update_debt(did: int, data: FinDebtIn, session: Session = SessionDep):
-    d = _get(session, FinDebt, did, "Долг")
-    for k, v in data.model_dump().items():
-        setattr(d, k, v)
-    session.commit()
-    return debt_out(d, Ctx(session, sync=False))
-
-
-@router.delete("/debts/{did}", status_code=204)
-def delete_debt(did: int, session: Session = SessionDep):
-    d = _get(session, FinDebt, did, "Долг")
-    if session.scalar(select(func.count(FinOperation.id)).where(FinOperation.debt_id == did)):
-        raise HTTPException(409, "По долгу есть операции — удалите их или закройте долг")
-    session.delete(d)
-    session.commit()
 
 
 # --- Инвестиции ------------------------------------------------------------------------------------------
@@ -762,9 +702,7 @@ def _parts_out(session: Session, ctx: Ctx, parts: fc.CapitalParts) -> dict:
                     kind=session.get(Wallet, i).kind) for i, b in parts.wallets.items()]
     trading = [item(ctx.book.trading_by_id[i], ctx.book.trading_by_id[i].currency, b) for i, b in parts.trading.items()]
     inv = [item(ctx.book.holding_by_id[i], ctx.book.holding_by_id[i].currency, b) for i, b in parts.investments.items()]
-    rec = [item(ctx.book.debt_by_id[i], ctx.book.debt_by_id[i].currency, b) for i, b in parts.receivables.items()]
-    liab = [item(ctx.book.debt_by_id[i], ctx.book.debt_by_id[i].currency, b) for i, b in parts.liabilities.items()]
-    groups = {"wallets": wallets, "trading": trading, "investments": inv, "receivables": rec, "liabilities": liab}
+    groups = {"wallets": wallets, "trading": trading, "investments": inv}
     totals = {k: sum(x["rub"] for x in v) for k, v in groups.items()}
     usd = ctx.rate(ctx.today, "USD")
     return {**groups, "totals": totals, "by_currency": parts.by_currency, "total_rub": parts.total_rub,
@@ -803,6 +741,35 @@ def overview(date_from: date | None = None, date_to: date | None = None, session
         "months": months, "budget": budget, "upcoming": upcoming, "current": cur_goals,
         "start": ctx.book.start,
     }
+
+
+def _passive_settings(session: Session) -> tuple[float, date | None, list[str]]:
+    st = settings_svc.get_all(session)
+    gd = st.get("fin_passive_goal_date")
+    return float(st["fin_passive_goal"]), date.fromisoformat(gd) if gd else None, list(st.get("fin_passive_categories") or fc.PASSIVE_CATEGORIES)
+
+
+@router.get("/passive")
+def passive(session: Session = SessionDep):
+    """Цель пассивного дохода: этот месяц, темп, сроки, сценарии доходности."""
+    ctx = Ctx(session)
+    goal, goal_date, cats = _passive_settings(session)
+    out = fc.passive_metrics(ctx.book, ctx.rate, ctx.today, goal, cats, goal_date)
+    names = session.scalars(select(FinCategory.name).where(FinCategory.kind == "income").order_by(FinCategory.position)).all()
+    return {**out, "income_categories": list(dict.fromkeys([*names, fc.OUTSIDE_PAYOUT]))}
+
+
+@router.put("/passive")
+def set_passive(data: FinPassiveGoalIn, session: Session = SessionDep):
+    for key, value in (("fin_passive_goal", data.goal), ("fin_passive_goal_date", data.goal_date.isoformat() if data.goal_date else None),
+                       ("fin_passive_categories", data.categories)):
+        row = session.get(Setting, key)
+        if row is None:
+            session.add(Setting(key=key, value=value))
+        else:
+            row.value = value
+    session.commit()
+    return passive(session)
 
 
 @router.get("/capital")

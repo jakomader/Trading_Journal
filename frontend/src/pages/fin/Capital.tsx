@@ -16,7 +16,6 @@ const GROUPS = [
   { key: 'wallets', label: 'Кошельки', color: 'var(--s1)' },
   { key: 'trading', label: 'Торговые счета', color: 'var(--s2)' },
   { key: 'investments', label: 'Инвестиции', color: 'var(--s3)' },
-  { key: 'receivables', label: 'Мне должны', color: 'var(--s4)' },
 ] as const
 
 const compactRub = (v: number) => (Math.abs(v) >= 1e6 ? `${num(v / 1e6, 1)} млн` : Math.abs(v) >= 1e3 ? `${num(v / 1e3, 0)} тыс` : num(v, 0))
@@ -25,7 +24,7 @@ function Composition({ o }: { o: Overview }) {
   const p = o.parts
   const assets = GROUPS.reduce((a, g) => a + Math.max(p.totals[g.key], 0), 0)
   const link = (g: string, it: CapitalItem) => (g === 'trading' ? '/portfolio' : g === 'investments' ? '/fin/investments'
-    : g === 'receivables' ? '/fin/debts' : `/fin/operations?wallet=${it.id}`)
+    : `/fin/operations?wallet=${it.id}`)
   return (
     <div className="card">
       <div className="card-head"><h3>Состав капитала</h3><span className="hint">по курсу ЦБ на сегодня</span></div>
@@ -54,16 +53,6 @@ function Composition({ o }: { o: Overview }) {
             </div>
           )
         })}
-        {p.liabilities.length > 0 && (
-          <div>
-            <div className="row comp-head"><i className="acc-dot" style={{ background: 'var(--muted)' }} /><b>Долги и кредиты</b>
-              <span className="grow" /><b className="num neg">−{money(p.totals.liabilities, 'RUB', { int: true })}</b></div>
-            {p.liabilities.map((it) => (
-              <Link key={it.id} to="/fin/debts" className="row comp-item"><span>{it.name}</span><span className="grow" />
-                <span className="num neg">−{money(it.rub, 'RUB', { int: true })}</span></Link>
-            ))}
-          </div>
-        )}
       </div>
       <div className="sep" />
       <div className="row wrap small muted">
@@ -205,7 +194,7 @@ export default function Capital() {
     <>
       <div className="page-head">
         <h1>Капитал</h1>
-        <span className="sub">кошельки, торговые счета, инвестиции и долги · в рублях по курсу ЦБ</span>
+        <span className="sub">кошельки, торговые счета и инвестиции · в рублях по курсу ЦБ</span>
         <div className="actions">
           <button className="btn" onClick={() => nav('/fin/wallets')}>Кошельки</button>
           <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={15} /> Операция</button>

@@ -32,7 +32,6 @@ function title(o: Operation): string {
     const to = o.to_wallet?.name ?? o.trading_account?.name ?? '—'
     return `${from} → ${to}`
   }
-  if (o.kind === 'debt') return `${o.debt?.name ?? 'Долг'}: ${o.flow === 'in' ? 'получено' : 'отдано'}`
   if (o.kind === 'invest') return `${o.holding?.name ?? 'Инвестиция'}: ${o.flow === 'out' ? 'покупка' : 'продажа'}${o.quantity ? ` · ${o.quantity} шт.` : ''}`
   return o.category?.name ?? 'Прочее'
 }
@@ -73,7 +72,7 @@ export default function Operations() {
     <>
       <div className="page-head">
         <h1>Операции</h1>
-        <span className="sub">доходы, расходы, переводы, долги и инвестиции</span>
+        <span className="sub">доходы, расходы, переводы и инвестиции</span>
         <div className="actions"><button className="btn btn-primary" onClick={() => setEdit('new')}><Plus size={15} /> Операция</button></div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>

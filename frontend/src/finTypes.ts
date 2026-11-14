@@ -2,7 +2,7 @@
 import type { Currency, GoalState } from './types'
 
 export type WalletKind = 'card' | 'cash' | 'bank' | 'broker' | 'crypto' | 'other'
-export type OpKind = 'income' | 'expense' | 'transfer' | 'debt' | 'invest'
+export type OpKind = 'income' | 'expense' | 'transfer' | 'invest'
 export type PeriodKind = 'week' | 'month' | 'quarter' | 'year'
 export type RepeatUnit = 'day' | 'week' | 'month' | 'year'
 export type HoldingKind = 'stock' | 'bond' | 'fund' | 'crypto' | 'deposit' | 'other'
@@ -53,7 +53,6 @@ export interface Operation {
   comment: string | null
   trading_account: (Brief & { base_currency: Currency }) | null
   cash_flow_id: number | null
-  debt: (Brief & { direction: string }) | null
   holding: (Brief & { kind: string }) | null
   quantity: number | null
   recurring_id: number | null
@@ -106,27 +105,6 @@ export interface Recurring {
   overdue: boolean
   days_left: number
   monthly: number
-}
-
-export interface Debt {
-  id: number
-  name: string
-  direction: 'borrowed' | 'lent'
-  currency: Currency
-  initial_balance: number
-  opened_at: string
-  due_date: string | null
-  interest_rate: number | null
-  monthly_payment: number | null
-  closed: boolean
-  comment: string | null
-  balance: number
-  balance_rub: number
-  principal: number
-  repaid: number
-  progress: number | null
-  operations: number
-  months_left: number | null
 }
 
 export interface Holding {
@@ -207,9 +185,7 @@ export interface Overview {
     wallets: CapitalItem[]
     trading: CapitalItem[]
     investments: CapitalItem[]
-    receivables: CapitalItem[]
-    liabilities: CapitalItem[]
-    totals: Record<'wallets' | 'trading' | 'investments' | 'receivables' | 'liabilities', number>
+    totals: Record<'wallets' | 'trading' | 'investments', number>
     by_currency: Record<string, number>
     total_rub: number
     total_usd: number | null
