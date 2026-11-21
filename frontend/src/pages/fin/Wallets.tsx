@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { Archive, ArrowRightLeft, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../../api'
 import OperationModal, { type OpPreset } from '../../components/fin/OperationModal'
 import { Loading, Modal } from '../../components/ui'
@@ -43,7 +43,8 @@ function WalletModal({ wallet, onClose }: { wallet?: Wallet; onClose: () => void
         <div className="field"><label>Вид</label>
           <select value={d.kind} onChange={(e) => set({ kind: e.target.value as WalletKind })}>
             {Object.entries(WALLET_KIND_RU).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select></div>
+          </select>
+          {(d.kind === 'broker' || d.kind === 'crypto') && <span className="help">Для сделок и плана нужен <Link to="/portfolio">торговый счёт</Link>, а не кошелёк — кошелёк хранит только баланс</span>}</div>
         <div className="field"><label>Валюта</label>
           <div className="seg">{CCYS.map((c) => <button key={c} className={d.currency === c ? 'on' : ''} onClick={() => set({ currency: c })}>{c}</button>)}</div></div>
         <div className="field"><label>Начальный остаток, {d.currency}</label><input inputMode="decimal" value={d.initial_balance} onChange={(e) => set({ initial_balance: e.target.value })} /></div>
