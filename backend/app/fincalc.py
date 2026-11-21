@@ -681,24 +681,27 @@ def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need
         nxt = _add_months(ms_now, 1)
         y_req = yield_for(port_now, deposits, need, max(_months_between(nxt, goal_date), 1))
         y = None if y_req is None else max(y_req, y_base or 0.0)
+        if y_base is None:
+            y_base = y  # план начинается со следующего месяца
         if y is not None:
             c, m = port_now, nxt
             for _ in range(future_limit):
                 if c * y >= need:
                     finish = m
                     break
-                future.append({"start": m, "label": calc.period_label("month", m), "kind": "future", "status": "planned",
-                               "capital_start": c, "flows": 0.0, "plan_pct": y, "plan_rub": c * y, "plan_net": net(c * y),
-                               "fact_net": None, "tax_rub": None, "fact_rub": None,
-                               "fact_pct": None, "remaining": None, "diff": None, "finish": None})
+                if start is None or m >= start:  # до начала плана строки не показываем, но капитал растёт
+                    future.append({"start": m, "label": calc.period_label("month", m), "kind": "future", "status": "planned",
+                                   "capital_start": c, "flows": 0.0, "plan_pct": y, "plan_rub": c * y, "plan_net": net(c * y),
+                                   "fact_net": None, "tax_rub": None, "fact_rub": None,
+                                   "fact_pct": None, "remaining": None, "diff": None, "finish": None})
                 c = c * (1 + y) + deposits
                 m = _add_months(m, 1)
     past = [r for r in rows if r["kind"] == "past"]
     cur = next((r for r in rows if r["kind"] == "current"), None)
     ahead = _months_between(finish, goal_date) if finish and goal_date else None
-    return {"mode": "date" if goal_date else "month", "rows": rows + future, "start": months[0]["start"] if months else None,
+    return {"mode": "date" if goal_date else "month", "rows": rows + future, "start": months[0]["start"] if months else start,
             "done": sum(1 for r in past if r["status"] == "done"), "missed": sum(1 for r in past if r["status"] == "missed"),
-            "base_pct": y_base, "current_pct": cur["plan_pct"] if cur else None,
+            "base_pct": y_base, "current_pct": cur["plan_pct"] if cur else (future[0]["plan_pct"] if future else None),
             "finish": finish, "months_left": _months_between(ms_now, finish) if finish else None, "ahead": ahead}
 
 
