@@ -686,14 +686,16 @@ def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need
         if y is not None:
             c, m = port_now, nxt
             for _ in range(future_limit):
-                if c * y >= need:
-                    finish = m
-                    break
+                reached = c * y >= need  # в этом месяце план уже даёт цель — последняя строка
                 if start is None or m >= start:  # до начала плана строки не показываем, но капитал растёт
-                    future.append({"start": m, "label": calc.period_label("month", m), "kind": "future", "status": "planned",
+                    future.append({"start": m, "label": calc.period_label("month", m), "kind": "future",
+                                   "status": "goal" if reached else "planned",
                                    "capital_start": c, "flows": 0.0, "plan_pct": y, "plan_rub": c * y, "plan_net": net(c * y),
                                    "fact_net": None, "tax_rub": None, "fact_rub": None,
                                    "fact_pct": None, "remaining": None, "diff": None, "finish": None})
+                if reached:
+                    finish = m
+                    break
                 c = c * (1 + y) + deposits
                 m = _add_months(m, 1)
     past = [r for r in rows if r["kind"] == "past"]

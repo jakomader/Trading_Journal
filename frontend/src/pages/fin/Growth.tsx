@@ -26,7 +26,7 @@ interface Goal {
   plan: Plan
 }
 interface PlanRow {
-  start: string; label: string; kind: 'past' | 'current' | 'future'; status: 'done' | 'missed' | 'running' | 'planned' | 'impossible' | 'no_capital'
+  start: string; label: string; kind: 'past' | 'current' | 'future'; status: 'done' | 'missed' | 'running' | 'planned' | 'goal' | 'impossible' | 'no_capital'
   capital_start: number; flows: number; plan_pct: number | null; plan_rub: number | null
   fact_rub: number | null; fact_pct: number | null; remaining: number | null; diff: number | null; finish: string | null
   plan_net: number | null; fact_net: number | null; tax_rub: number | null
@@ -217,6 +217,7 @@ const STATUS: Record<PlanRow['status'], { icon: React.ReactNode; text: string; c
   missed: { icon: <X size={15} />, text: 'не выполнено', cls: 'st-missed' },
   running: { icon: <Clock size={14} />, text: 'идёт', cls: 'st-running' },
   planned: { icon: null, text: 'план', cls: 'st-planned' },
+  goal: { icon: <Target size={13} />, text: 'цель достигнута', cls: 'st-done' },
   impossible: { icon: <X size={15} />, text: 'недостижимо', cls: 'st-missed' },
   no_capital: { icon: null, text: 'нет капитала', cls: 'st-planned' },
 }

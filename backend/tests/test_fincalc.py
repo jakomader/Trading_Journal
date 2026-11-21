@@ -271,3 +271,15 @@ def test_income_goal_includes_tax():
     assert row["plan_net"] == pytest.approx(row["plan_rub"] * 0.87)
     no_tax = fc.income_goal(b, rub, today, 87_000, date(2030, 1, 1), plan_start=ms, count_work=False, tax=0.0)
     assert row["plan_pct"] > no_tax["plan"]["rows"][0]["plan_pct"]
+
+
+def test_plan_last_row_reaches_goal():
+    """Последняя строка прогноза — месяц, когда план даёт цель (на руки — не меньше цели)."""
+    today = date(2026, 11, 22)
+    pm = [_pm(date(2026, 11, 1), 86_636.35, 0.0)]
+    need = 500_000 / 0.87
+    p = fc.portfolio_plan(pm, today, date(2035, 1, 1), need, 0.0, 86_636.35, date(2026, 11, 1), tax=0.13)
+    last = p["rows"][-1]
+    assert last["status"] == "goal" and last["start"] == p["finish"]
+    assert last["plan_rub"] >= need - 1e-6 and last["plan_net"] >= 500_000 - 1e-6
+    assert p["rows"][-2]["plan_net"] < 500_000
