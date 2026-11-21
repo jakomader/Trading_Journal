@@ -745,16 +745,26 @@ def overview(date_from: date | None = None, date_to: date | None = None, session
 
 @router.get("/income-goal")
 def income_goal(session: Session = SessionDep):
-    """Цель дохода в месяц: этот месяц, темп, срок выхода на цель, сценарии доходности капитала."""
+    """Цель дохода в месяц и план торгового портфеля по месяцам."""
     ctx = Ctx(session)
     st = settings_svc.get_all(session)
-    gd = st.get("fin_income_goal_date")
-    return fc.income_goal(ctx.book, ctx.rate, ctx.today, float(st["fin_income_goal"]), date.fromisoformat(gd) if gd else None)
+    d = lambda k: date.fromisoformat(st[k]) if st.get(k) else None  # noqa: E731
+    return fc.income_goal(ctx.book, ctx.rate, ctx.today, float(st["fin_income_goal"]), d("fin_income_goal_date"),
+                          d("fin_income_plan_start"), bool(st.get("fin_income_count_work", True)))
 
 
 @router.put("/income-goal")
 def set_income_goal(data: FinIncomeGoalIn, session: Session = SessionDep):
-    for key, value in (("fin_income_goal", data.goal), ("fin_income_goal_date", data.goal_date.isoformat() if data.goal_date else None)):
+    """Сохранить цель. Новая сумма, дата или «с начала» — план стартует с текущего месяца."""
+    st = settings_svc.get_all(session)
+    old = (float(st["fin_income_goal"]), st.get("fin_income_goal_date"), bool(st.get("fin_income_count_work", True)))
+    new_date = data.goal_date.isoformat() if data.goal_date else None
+    values = {"fin_income_goal": data.goal, "fin_income_goal_date": new_date, "fin_income_count_work": data.count_work}
+    if data.plan_start:
+        values["fin_income_plan_start"] = data.plan_start.replace(day=1).isoformat()
+    elif old != (data.goal, new_date, data.count_work) or not st.get("fin_income_plan_start"):
+        values["fin_income_plan_start"] = date.today().replace(day=1).isoformat()
+    for key, value in values.items():
         row = session.get(Setting, key)
         if row is None:
             session.add(Setting(key=key, value=value))

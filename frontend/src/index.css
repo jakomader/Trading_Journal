@@ -934,3 +934,6 @@ button.task-group-h { color: var(--text-2); }
 .plan-st.st-planned { color: var(--muted); font-weight: 600; }
 .plan-table tr.plan-current td { background: var(--surface-2); }
 .plan-table tr.plan-future td { color: var(--text-2); }
+.plan-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.plan-summary > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.plan-summary b { font-size: 20px; }

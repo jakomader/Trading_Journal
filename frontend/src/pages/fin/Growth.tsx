@@ -15,26 +15,24 @@ interface IncomeMonth {
   capital_start: number; yield: number | null
 }
 interface Goal {
-  goal: number; goal_date: string | null; capital: number; trading_capital: number
-  month: IncomeMonth & {
-    goal: number; share: number | null; remaining: number; work_expected: number
-    capital_month_pct: number | null; capital_month_pct_trading: number | null
-    capital_left: number; capital_left_pct: number | null; capital_left_pct_trading: number | null
-    days_left: number; trading_days_left: number; per_day: number | null; per_day_pct_trading: number | null
-  }
+  goal: number; goal_date: string | null; count_work: boolean; portfolio: number
+  month: IncomeMonth
   months: IncomeMonth[]
-  pace: { months_used: number; avg_total: number; share_of_goal: number | null; work: number; expense: number; saving: number
-    yield: number; need_from_capital: number; capital_needed: number | null; months: number | null; date: string | null }
+  pace: { months_used: number; avg_total: number; share_of_goal: number | null; work: number; expense: number
+    yield: number; deposits: number; need: number; capital_needed: number | null; months: number | null; date: string | null }
   scenarios: { yield: number; capital_needed: number; months: number | null; date: string | null }[]
   target: { date: string; months: number; yield: number | null; saving_needed: number | null } | null
   plan: Plan
 }
 interface PlanRow {
   start: string; label: string; kind: 'past' | 'current' | 'future'; status: 'done' | 'missed' | 'running' | 'planned' | 'impossible' | 'no_capital'
-  capital_start: number; plan_pct: number | null; plan_rub: number | null; fact_rub: number | null; fact_pct: number | null
-  remaining: number | null; diff: number | null
+  capital_start: number; flows: number; base: number; plan_pct: number | null; plan_rub: number | null
+  fact_rub: number | null; fact_pct: number | null; remaining: number | null; diff: number | null; finish: string | null
 }
-interface Plan { mode: 'date' | 'month'; rows: PlanRow[]; done: number; missed: number; first_pct: number | null; current_pct: number | null; rebuilt: boolean }
+interface Plan {
+  mode: 'date' | 'month'; rows: PlanRow[]; start: string | null; done: number; missed: number
+  base_pct: number | null; current_pct: number | null; finish: string | null; months_left: number | null; ahead: number | null
+}
 interface Split { capital_start: number; capital_end: number; delta: number; pct: number | null; savings: number; trading: number; moved: number; other: number }
 interface Change {
   capital: number
@@ -60,9 +58,12 @@ function GoalModal({ g, onClose }: { g: Goal; onClose: () => void }) {
   const toast = useToast()
   const [goal, setGoal] = useState(String(g.goal))
   const [date, setDate] = useState(g.goal_date ?? '')
+  const [work, setWork] = useState(g.count_work)
+  const [start, setStart] = useState(g.plan.start ? g.plan.start.slice(0, 7) : dayjs().format('YYYY-MM'))
   const save = async () => {
     try {
-      qc.setQueryData(['fin', 'income-goal'], await api.put<Goal>('/api/fin/income-goal', { goal: parseNum(goal), goal_date: date || null }))
+      qc.setQueryData(['fin', 'income-goal'], await api.put<Goal>('/api/fin/income-goal',
+        { goal: parseNum(goal), goal_date: date || null, count_work: work, plan_start: start ? `${start}-01` : null }))
       onClose()
     } catch (e) {
       toast('error', (e as Error).message)
@@ -70,12 +71,15 @@ function GoalModal({ g, onClose }: { g: Goal; onClose: () => void }) {
   }
   return (
     <Modal title="Цель дохода в месяц" onClose={onClose}>
-      <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-        <div className="field"><label>Доход в месяц, ₽</label><input autoFocus inputMode="decimal" value={goal} onChange={(e) => setGoal(e.target.value)} />
-          <span className="help">весь доход: работа, трейдинг, доходы от капитала</span></div>
-        <div className="field"><label>Хочу выйти к дате</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <span className="help">необязательно: посчитаю, что для этого нужно</span></div>
+      <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <div className="field"><label>Доход в месяц, ₽</label><input autoFocus inputMode="decimal" value={goal} onChange={(e) => setGoal(e.target.value)} /></div>
+        <div className="field"><label>Хочу выйти к дате</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field"><label>План с месяца</label><input type="month" value={start} onChange={(e) => setStart(e.target.value)} /></div>
       </div>
+      <label className="check-item" style={{ marginTop: 14 }}>
+        <input type="checkbox" checked={work} onChange={(e) => setWork(e.target.checked)} />
+        Доход от работы покрывает часть цели — портфелю нужно приносить цель минус работа (сейчас ≈ {rub(g.pace.work)} в месяц)</label>
+      <div className="small muted" style={{ marginTop: 10 }}>План считается только по торговому портфелю: процент от его стоимости, факт — результат сделок.</div>
       <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
         <button className="btn" onClick={onClose}>Отмена</button>
         <button className="btn btn-primary" onClick={save} disabled={!(parseNum(goal) > 0)}>Сохранить</button>
@@ -212,38 +216,45 @@ const STATUS: Record<PlanRow['status'], { icon: React.ReactNode; text: string; c
   no_capital: { icon: null, text: 'нет капитала', cls: 'st-planned' },
 }
 
-/** План по месяцам: сколько % капитала нужно заработать в каждом месяце, факт и ✓/✗. Провал — план следующих месяцев выше. */
+/** План портфеля по месяцам: % от (стоимость на начало + пополнения), факт — только сделки, ✓/✗.
+ *  Отстали — % растёт, чтобы успеть к дате; перевыполнили — % прежний, а цель ближе. */
 function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
   const [all, setAll] = useState(false)
   const p = g.plan
   const past = p.rows.filter((r) => r.kind !== 'future')
   const future = p.rows.filter((r) => r.kind === 'future')
   const shown = [...past, ...(all ? future : future.slice(0, 6))]
+  const raised = p.base_pct != null && p.current_pct != null && p.current_pct > p.base_pct + 1e-5
   return (
     <div className="card" style={{ overflowX: 'auto' }}>
-      <div className="card-head"><h3>План по месяцам</h3>
-        <span className="hint">{p.mode === 'date' ? `сколько % капитала нужно заработать каждый месяц, чтобы выйти на ${rub(g.goal)} к ${dayjs(g.goal_date).format('D MMMM YYYY')}`
-          : `сколько % капитала нужно заработать, чтобы доход месяца был ${rub(g.goal)}`}</span>
+      <div className="card-head"><h3>План портфеля по месяцам</h3>
+        <span className="hint">{p.mode === 'date' ? `% торгового портфеля, который нужно заработать сделками, чтобы выйти на ${rub(g.pace.need)} в месяц к ${dayjs(g.goal_date).format('D MMMM YYYY')}`
+          : `% портфеля, чтобы сделки дали ${rub(g.pace.need)} в этом месяце`}</span>
         <div className="right small"><span className="st-done">✓ {p.done}</span> · <span className="st-missed">✗ {p.missed}</span></div></div>
-      {p.rebuilt && p.first_pct != null && p.current_pct != null && (
-        <div className={`${p.current_pct > p.first_pct ? 'warn-box' : 'ok-box'} small`} style={{ marginBottom: 10 }}>
-          План перестроен: был {pct(p.first_pct, 2)} в месяц, сейчас {pct(p.current_pct, 2)} —
-          {p.current_pct > p.first_pct ? ' невыполненные месяцы нужно догонять.' : ' перевыполнение снизило нагрузку.'}</div>
+      {p.mode === 'date' && p.base_pct != null && (
+        <div className="plan-summary">
+          <div><span className="muted small">Базовый план</span><b>{pct(p.base_pct, 2)}</b><span className="muted small">в месяц</span></div>
+          <div><span className="muted small">Сейчас нужно</span><b className={raised ? 'neg' : ''}>{p.current_pct != null ? pct(p.current_pct, 2) : '—'}</b>
+            <span className="muted small">{raised ? 'догоняем отставание' : 'по плану'}</span></div>
+          <div><span className="muted small">Цель будет достигнута</span><b>{p.finish ? dayjs(p.finish).format('MMMM YYYY') : '—'}</b>
+            <span className={`small ${p.ahead && p.ahead > 0 ? 'pos' : 'muted'}`}>{p.ahead && p.ahead > 0 ? `на ${dur(p.ahead)} раньше срока` : p.months_left != null ? `через ${dur(p.months_left)}` : ''}</span></div>
+        </div>
       )}
       {p.mode === 'month' && <div className="small muted" style={{ marginBottom: 8 }}>
-        <button className="link-btn" onClick={onGoal}>Задайте дату цели</button> — план выстроится по месяцам до неё и будет перестраиваться после невыполненных месяцев.</div>}
-      {!shown.length ? <div className="muted small">Нет данных — добавьте операции и сделки.</div> : (
+        <button className="link-btn" onClick={onGoal}>Задайте дату цели</button> — план выстроится по месяцам до неё.</div>}
+      {!shown.length ? <div className="muted small">Нет торговых счетов в капитале — план считается по ним.</div> : (
         <table className="table plan-table">
-          <thead><tr><th>Месяц</th><th className="r">Капитал на начало</th><th className="r">План, %</th><th className="r">План, ₽</th>
-            <th className="r">Факт, ₽</th><th className="r">Факт, %</th><th className="r">Осталось</th><th>Статус</th></tr></thead>
+          <thead><tr><th>Месяц</th><th className="r">Портфель на начало</th><th className="r">Пополнения</th><th className="r">План, %</th><th className="r">План, ₽</th>
+            <th className="r">Сделки, ₽</th><th className="r">Сделки, %</th><th className="r">Осталось</th><th>Статус</th></tr></thead>
           <tbody>{shown.map((r) => {
             const st = STATUS[r.status]
             return (
               <tr key={r.start} className={`plan-${r.kind}`}>
                 <td className="nowrap"><b>{r.label}</b></td>
                 <td className="r num">{rub(r.capital_start)}{r.kind === 'future' && <span className="muted small"> прогноз</span>}</td>
+                <td className={`r num ${r.kind === 'future' ? 'muted' : cls(r.flows)}`}>{Math.abs(r.flows) >= 1 ? rub(r.flows, true) : '—'}</td>
                 <td className="r num"><b>{r.plan_pct != null ? pct(r.plan_pct, 2) : '—'}</b></td>
-                <td className="r num">{rub(r.plan_rub)}</td>
+                <td className="r num" title={r.plan_pct != null ? `${pct(r.plan_pct, 2)} от ${rub(r.base)} (на начало + пополнения)` : undefined}>{rub(r.plan_rub)}</td>
                 <td className={`r num ${cls(r.fact_rub)}`}>{r.fact_rub != null ? rub(r.fact_rub, true) : ''}</td>
                 <td className={`r num ${cls(r.fact_pct)}`}>{r.fact_pct != null ? pct(r.fact_pct, 2, true) : ''}</td>
                 <td className="r num">{r.kind === 'current' ? (r.remaining ? <b>{rub(r.remaining)}</b> : '—')
@@ -256,8 +267,9 @@ function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
       )}
       {future.length > 6 && <button className="link-btn small" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>
         {all ? 'Свернуть' : `Показать все ${future.length} мес. до цели`}</button>}
-      <div className="small muted" style={{ marginTop: 8 }}>Факт — трейдинг и доходы от капитала (работа в план не входит: она уже учтена в цели).
-        «Осталось» у прошлых месяцев — перевыполнение (+) или недобор (−). План каждого месяца считается на его начало.</div>
+      <div className="small muted" style={{ marginTop: 8 }}>План в ₽ — процент от стоимости портфеля на начало месяца плюс пополнения этого месяца:
+        пополнили счёт — сумма плана выросла. Засчитывается только результат сделок. Отстали — процент растёт, чтобы успеть к дате;
+        перевыполнили — процент прежний, а цель приближается. «Осталось» у прошлых месяцев — перевыполнение (+) или недобор (−).</div>
     </div>
   )
 }
@@ -271,7 +283,7 @@ export default function Growth() {
   if (!g || !c) return <Loading />
   const m = g.month, pace = g.pace
   const [wWeek, wMonth, , wYear, wAll] = c.windows
-  const hasTrading = g.trading_capital > 0
+  const cur = g.plan.rows.find((r) => r.kind === 'current')
   return (
     <>
       <div className="page-head">
@@ -292,74 +304,72 @@ export default function Growth() {
 
         <div className="grid grid-2" style={{ alignItems: 'start' }}>
           <div className="card">
-            <div className="card-head"><h3>{m.label}: цель {rub(g.goal)}</h3><span className="hint">{m.trading_days_left} торг. дн. до конца месяца</span></div>
+            <div className="card-head"><h3>{m.label}: доход</h3><span className="hint">цель {rub(g.goal)}</span></div>
             <div className="row" style={{ alignItems: 'baseline', gap: 10 }}>
-              <span className={`big-num ${cls(m.total)}`}>{rub(m.total)}</span><span className="muted">заработано</span>
-              <span className="grow" /><b className="num">{m.share != null ? pct(Math.max(m.share, 0), 0) : '—'}</b>
+              <span className={`big-num ${cls(m.total)}`}>{rub(m.total)}</span><span className="muted">из {rub(g.goal)}</span>
+              <span className="grow" /><b className="num">{pct(Math.max(m.total / g.goal, 0), 0)}</b>
             </div>
-            <div className="progress" style={{ height: 10, margin: '10px 0 16px' }}><span style={{ width: `${Math.min(Math.max(m.share ?? 0, 0), 1) * 100}%`, background: 'var(--pos)' }} /></div>
+            <div className="progress" style={{ height: 10, margin: '10px 0 16px' }}><span style={{ width: `${Math.min(Math.max(m.total / g.goal, 0), 1) * 100}%`, background: 'var(--pos)' }} /></div>
             <div className="kv">
-              <span>Осталось до цели</span><span><b>{rub(m.remaining)}</b></span>
-              <span>Работа и прочее</span><span>{rub(m.work, true)}{m.work < m.work_expected ? <span className="muted"> · ждём ≈ {rub(m.work_expected)}</span> : null}</span>
+              <span>Работа и прочее</span><span>{rub(m.work, true)}</span>
               <span>Трейдинг</span><span className={cls(m.trading)}>{rub(m.trading, true)}</span>
               <span>Доходы от капитала</span><span className={cls(m.from_capital)}>{rub(m.from_capital, true)}</span>
+              <span>Расходы</span><span>{rub(m.expense)}</span>
             </div>
-            <div className="need-box">
-              <div className="small muted">Сколько должен заработать капитал в этом месяце, если работа принесёт ≈ {rub(m.work_expected)}</div>
-              <div className="need-row"><span>За месяц</span>
-                <b>{m.capital_month_pct != null ? pct(m.capital_month_pct, 2) : '—'}</b><span className="muted">капитала</span>
-                {hasTrading && m.capital_month_pct_trading != null && <><b>{pct(m.capital_month_pct_trading, 2)}</b><span className="muted">торгового</span></>}</div>
-              <div className="need-row"><span>Ещё осталось</span>
-                <b>{rub(m.capital_left)}</b>
-                {m.capital_left > 0 && hasTrading && m.capital_left_pct_trading != null && <><b>{pct(m.capital_left_pct_trading, 2)}</b><span className="muted">торгового</span></>}</div>
-              {m.capital_left > 0 && m.per_day != null && <div className="need-row"><span>В торговый день</span>
-                <b>{rub(m.per_day)}</b>{hasTrading && m.per_day_pct_trading != null && <><b>{pct(m.per_day_pct_trading, 2)}</b><span className="muted">торгового</span></>}</div>}
-              {m.capital_left === 0 && <div className="pos small" style={{ marginTop: 4 }}>Капитал свою часть цели этого месяца уже сделал.</div>}
-            </div>
+            {cur && cur.plan_pct != null && (
+              <div className="need-box">
+                <div className="small muted">План портфеля на месяц — только сделками</div>
+                <div className="need-row"><span>План</span><b>{pct(cur.plan_pct, 2)}</b><span className="muted">= {rub(cur.plan_rub)}</span></div>
+                <div className="need-row"><span>Сделки</span><b className={cls(cur.fact_rub)}>{rub(cur.fact_rub, true)}</b><span className="muted">{cur.fact_pct != null ? pct(cur.fact_pct, 2, true) : ''}</span></div>
+                <div className="need-row"><span>Осталось</span><b>{cur.remaining ? rub(cur.remaining) : '—'}</b>
+                  {cur.remaining && cur.base > 0 ? <span className="muted">{pct(cur.remaining / cur.base, 2)} портфеля</span> : null}
+                  <span className={`plan-st ${STATUS[cur.status].cls}`}>{STATUS[cur.status].icon}{STATUS[cur.status].text}</span></div>
+              </div>
+            )}
           </div>
 
           <div className="card">
             <div className="card-head"><h3>Когда выйду на {rub(g.goal)} в месяц</h3></div>
             <div className="kv" style={{ marginBottom: 12 }}>
               <span>Средний доход сейчас</span><span><b>{rub(pace.avg_total)}</b> · {pace.share_of_goal != null ? pct(pace.share_of_goal, 0) : '—'} цели</span>
-              <span>Работа и прочее</span><span>{rub(pace.work)} в месяц</span>
-              <span>Капиталу нужно давать</span><span><b>{rub(pace.need_from_capital)}</b> в месяц</span>
-              <span>Доходность капитала</span><span className={cls(pace.yield)}>{pct(pace.yield, 2)} в месяц · ≈ {pct(yearly(pace.yield), 0)} годовых</span>
-              <span>Сбережения от работы</span><span className={cls(pace.saving)}>{rub(pace.saving, true)} в месяц</span>
+              {g.count_work && <><span>Работа и прочее</span><span>{rub(pace.work)} в месяц</span></>}
+              <span>Портфелю нужно приносить</span><span><b>{rub(pace.need)}</b> в месяц</span>
+              <span>Торговый портфель</span><span>{rub(g.portfolio)}</span>
+              <span>Доходность сделок</span><span className={cls(pace.yield)}>{pct(pace.yield, 2)} в месяц · ≈ {pct(yearly(pace.yield), 0)} годовых</span>
+              <span>Пополнения портфеля</span><span className={cls(pace.deposits)}>{rub(pace.deposits, true)} в месяц</span>
             </div>
             <p style={{ margin: '0 0 10px' }}>
-              {pace.need_from_capital === 0 ? <>Работа уже даёт цель — дальше всё, что приносит капитал, сверху.</>
-                : pace.yield <= 0 ? <>Капитал пока не приносит дохода — по текущему темпу цель не достигается. Ниже — сценарии доходности.</>
+              {pace.need === 0 ? <>Работа уже даёт цель — всё, что приносит портфель, сверху.</>
+                : pace.yield <= 0 ? <>Сделки пока не в плюсе — по текущему темпу цель не достигается. Ниже — сценарии доходности.</>
                   : pace.months === 0 ? <>По текущему темпу цель уже достигнута.</>
-                    : pace.months != null ? <>При текущем темпе — через <b>{dur(pace.months)}</b>, к <b>{dayjs(pace.date).format('MMMM YYYY')}</b>.
-                      Для этого капитал должен вырасти до <b>{rub(pace.capital_needed)}</b> (сейчас {rub(g.capital)}).</>
+                    : pace.months != null ? <>При текущем темпе — через <b>{dur(pace.months)}</b>, к <b>{dayjs(pace.date).format('MMMM YYYY')}</b>:
+                      портфель должен вырасти до <b>{rub(pace.capital_needed)}</b>.</>
                       : <>При текущем темпе цель не достигается за 50 лет.</>}
             </p>
-            {pace.saving < 0 && <div className="warn-box small">Расходы больше дохода от работы на {rub(-pace.saving)} в месяц — капитал проедается.</div>}
             {g.target && (
               <div className="target-box">
                 <b>Чтобы выйти к {dayjs(g.target.date).format('D MMMM YYYY')}</b> <span className="muted">({dur(g.target.months)})</span>
-                <div>· капитал должен приносить <b>{g.target.yield != null ? pct(g.target.yield, 2) : 'больше 100%'}</b> в месяц
+                <div>· сделки должны давать <b>{g.target.yield != null ? pct(g.target.yield, 2) : 'больше 100%'}</b> портфеля в месяц
                   {g.target.yield != null && <span className="muted"> (≈ {pct(yearly(g.target.yield), 0)} годовых)</span>}</div>
-                {g.target.saving_needed != null && <div>· или откладывать <b>{rub(g.target.saving_needed)}</b> в месяц при текущей доходности</div>}
+                {g.target.saving_needed != null && <div>· или пополнять портфель на <b>{rub(g.target.saving_needed)}</b> в месяц при текущей доходности</div>}
               </div>
             )}
             {g.scenarios.length > 0 && <table className="table compact" style={{ marginTop: 12 }}>
-              <thead><tr><th>Капитал приносит в месяц</th><th className="r">≈ в год</th><th className="r">Нужен капитал</th><th className="r">Срок</th><th className="r">Дата</th></tr></thead>
-              <tbody>{g.scenarios.map((s) => {
-                const mine = pace.yield > 0 && Math.abs(s.yield - pace.yield) < 5e-5
+              <thead><tr><th>Сделки дают в месяц</th><th className="r">≈ в год</th><th className="r">Нужен портфель</th><th className="r">Срок</th><th className="r">Дата</th></tr></thead>
+              <tbody>{g.scenarios.map((sc) => {
+                const mine = pace.yield > 0 && Math.abs(sc.yield - pace.yield) < 5e-5
                 return (
-                  <tr key={s.yield} className={mine ? 'selected' : ''}>
-                    <td>{pct(s.yield, 2)}{mine && <span className="badge" style={{ marginLeft: 6 }}>ваш темп</span>}</td>
-                    <td className="r num muted">{pct(yearly(s.yield), 0)}</td>
-                    <td className="r num">{rub(s.capital_needed)}</td>
-                    <td className="r num">{s.months != null ? dur(s.months) : '> 50 лет'}</td>
-                    <td className="r num">{s.date ? dayjs(s.date).format('MMM YYYY') : '—'}</td>
+                  <tr key={sc.yield} className={mine ? 'selected' : ''}>
+                    <td>{pct(sc.yield, 2)}{mine && <span className="badge" style={{ marginLeft: 6 }}>ваш темп</span>}</td>
+                    <td className="r num muted">{pct(yearly(sc.yield), 0)}</td>
+                    <td className="r num">{rub(sc.capital_needed)}</td>
+                    <td className="r num">{sc.months != null ? dur(sc.months) : '> 50 лет'}</td>
+                    <td className="r num">{sc.date ? dayjs(sc.date).format('MMM YYYY') : '—'}</td>
                   </tr>
                 )
               })}</tbody>
             </table>}
-            <div className="small muted" style={{ marginTop: 6 }}>Темп — по {pace.months_used} последним месяцам. Доход капитала остаётся в капитале, сбережения от работы добавляются.</div>
+            <div className="small muted" style={{ marginTop: 6 }}>Темп — по {pace.months_used} последним месяцам. Результат сделок остаётся в портфеле, пополнения добавляются.</div>
           </div>
         </div>
 
