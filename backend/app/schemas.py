@@ -426,6 +426,7 @@ class FinIncomeGoalIn(BaseModel):
     goal: float = Field(gt=0)
     goal_date: date | None = None
     count_work: bool = True
+    tax: float = Field(default=0.13, ge=0, lt=1)  # налог с прибыли сделок, доля
     plan_start: date | None = None  # месяц начала плана; пусто — текущий при изменении цели
 
 

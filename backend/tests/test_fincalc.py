@@ -190,12 +190,12 @@ def test_income_goal_and_capital_change():
              fc.OpIn(2, p0 + timedelta(days=5), "income", 10_000, wallet_id=1, category="Дивиденды и купоны"),
              fc.OpIn(3, p0 + timedelta(days=6), "expense", 120_000, wallet_id=1, category="Еда")],
     )
-    g = fc.income_goal(b, rub, today, 300_000)
+    g = fc.income_goal(b, rub, today, 300_000, tax=0.0)
     last = g["months"][-2]
     assert (last["work"], last["trading"], last["from_capital"], last["total"]) == (200_000, 40_000, 10_000, 250_000)
     assert g["portfolio"] == 1_050_000 and g["pace"]["need"] == 100_000
     assert g["pace"]["yield"] == pytest.approx(40_000 / 1_000_000)  # только сделки к портфелю
-    assert fc.income_goal(b, rub, today, 300_000, count_work=False)["pace"]["need"] == 300_000
+    assert fc.income_goal(b, rub, today, 300_000, count_work=False, tax=0.0)["pace"]["need"] == 300_000
     row = g["plan"]["rows"][-1]
     assert row["kind"] == "current" and row["capital_start"] == pytest.approx(1_040_000)
     assert row["plan_pct"] == pytest.approx(100_000 / 1_040_000) and row["fact_rub"] == 10_000 and row["status"] == "running"
@@ -256,3 +256,18 @@ def test_new_account_deposit_is_start_not_monthly_deposit():
     assert all(r["flows"] == 0 for r in rows if r["kind"] == "future")
     fut = [r for r in rows if r["kind"] == "future"]
     assert fut and fut[1]["capital_start"] == pytest.approx(fut[0]["capital_start"] * (1 + fut[0]["plan_pct"]))
+
+
+def test_income_goal_includes_tax():
+    """Цель — на руки: при налоге 13% сделки должны дать цель / 0,87; факт на руки — прибыль за вычетом налога."""
+    today = date.today()
+    ms = date(today.year, today.month, 1)
+    b = fc.Book(wallets=[], ops=[], trading=[fc.TradingIn(1, "Счёт", "RUB", True, ms - timedelta(days=40), 1_000_000,
+                                                          pnl=((datetime.combine(ms, datetime.min.time()), 10_000),))])
+    g = fc.income_goal(b, rub, today, 87_000, date(2030, 1, 1), plan_start=ms, count_work=False, tax=0.13)
+    assert g["pace"]["need_net"] == 87_000 and g["pace"]["need"] == pytest.approx(100_000)
+    row = g["plan"]["rows"][0]
+    assert row["fact_net"] == pytest.approx(8_700) and row["tax_rub"] == pytest.approx(1_300)
+    assert row["plan_net"] == pytest.approx(row["plan_rub"] * 0.87)
+    no_tax = fc.income_goal(b, rub, today, 87_000, date(2030, 1, 1), plan_start=ms, count_work=False, tax=0.0)
+    assert row["plan_pct"] > no_tax["plan"]["rows"][0]["plan_pct"]

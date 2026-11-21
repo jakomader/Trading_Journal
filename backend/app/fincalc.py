@@ -579,7 +579,7 @@ def portfolio_month(book: Book, rate: RateFn, ms: date, until: datetime) -> dict
 
 
 def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: date | None = None,
-                plan_start: date | None = None, count_work: bool = True,
+                plan_start: date | None = None, count_work: bool = True, tax: float = 0.13,
                 scenarios: Sequence[float] = (0.01, 0.02, 0.03, 0.05)) -> dict:
     """Цель дохода в месяц и план торгового портфеля: сколько % портфеля нужно зарабатывать сделками.
 
@@ -599,7 +599,8 @@ def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: d
     work = _avg([x["work"] for x in basis])
     expense = _avg([x["expense"] for x in basis])
     avg_total = _avg([x["total"] for x in basis])
-    need = max(goal - (work if count_work else 0.0), 0.0)
+    need_net = max(goal - (work if count_work else 0.0), 0.0)  # на руки
+    need = need_net / (1 - tax)  # до налога: столько должны дать сделки, чтобы после налога осталось need_net
     k0 = next((i for i, x in enumerate(pm[:-1]) if x["pnl"]), len(pm) - 1)  # с первого месяца со сделками
     plived = [x for x in pm[k0:-1] if x["base"] > 0]
     pbasis = plived[-6:] or pm[-1:]
@@ -618,12 +619,12 @@ def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: d
         need_y = yield_for(port, deposits, need, max(left, 1))
         target = {"date": goal_date, "months": left, "yield": need_y,
                   "saving_needed": saving_for(port, y, need, max(left, 1)) if y > 0 else None}
-    plan = portfolio_plan(pm, today, goal_date, need, deposits, port, plan_start)
+    plan = portfolio_plan(pm, today, goal_date, need, deposits, port, plan_start, tax=tax)
     return {
-        "goal": goal, "goal_date": goal_date, "count_work": count_work, "portfolio": port, "month": cur, "months": months,
+        "goal": goal, "goal_date": goal_date, "count_work": count_work, "tax": tax, "portfolio": port, "month": cur, "months": months,
         "plan": plan,
         "pace": {"months_used": len(pbasis), "avg_total": avg_total, "share_of_goal": avg_total / goal if goal else None,
-                 "work": work, "expense": expense, "yield": y, "need": need,
+                 "work": work, "expense": expense, "yield": y, "need": need, "need_net": need_net, "need_tax": need - need_net,
                  "capital_needed": need / y if y > 0 else None, "months": n, "date": _add_months(today, n) if n is not None else None},
         "scenarios": [scen(x) for x in sorted({*scenarios, *([round(y, 4)] if y > 0 else [])})] if need > 0 else [],
         "target": target,
@@ -631,13 +632,15 @@ def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: d
 
 
 def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need: float, deposits: float,
-                   port_now: float, plan_start: date | None = None, future_limit: int = 120) -> dict:
+                   port_now: float, plan_start: date | None = None, future_limit: int = 120, tax: float = 0.0) -> dict:
     """План портфеля по месяцам: % от стоимости портфеля на начало месяца, факт — только сделки, ✓/✗.
 
     Базовый % — тот, что нужен на старте плана, чтобы выйти на цель к дате. Отстали — % растёт, чтобы успеть
     к дате; перевыполнили — % не снижается, а цель достигается раньше (меньше месяцев).
     Пополнение не меняет план текущего месяца (он от стоимости на начало), а со следующего месяца портфель больше:
-    пересчитываются нужный % и срок. Без даты цели план месяца — сразу заработать нужное: need / портфель на начало."""
+    пересчитываются нужный % и срок. Без даты цели план месяца — сразу заработать нужное: need / портфель на начало.
+    need — до налога; у строк есть суммы на руки: план и факт за вычетом налога с прибыли."""
+    net = lambda v: None if v is None else v * (1 - tax) if v > 0 else v  # noqa: E731
     ms_now = date(today.year, today.month, 1)
     start = date(plan_start.year, plan_start.month, 1) if plan_start else None
     months = [x for x in pm if (start is None or x["start"] >= start) and (x["capital_start"] > 0 or x["start"] == ms_now)]
@@ -669,6 +672,7 @@ def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need
         rows.append({"start": x["start"], "label": x["label"], "kind": "current" if running else "past", "status": status,
                      "capital_start": cap0, "flows": x["flows"], "plan_pct": y, "plan_rub": target,
                      "fact_rub": x["pnl"], "fact_pct": x["pnl"] / cap0 if cap0 > 0 else None,
+                     "plan_net": net(target), "fact_net": net(x["pnl"]), "tax_rub": max(x["pnl"], 0.0) * tax,
                      "remaining": max(target - x["pnl"], 0.0) if target is not None else None,
                      "diff": x["pnl"] - target if target is not None else None, "finish": finish})
     # прогноз: со следующего месяца, от сегодняшнего портфеля, пока портфель × % не дорастёт до нужного
@@ -684,7 +688,8 @@ def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need
                     finish = m
                     break
                 future.append({"start": m, "label": calc.period_label("month", m), "kind": "future", "status": "planned",
-                               "capital_start": c, "flows": 0.0, "plan_pct": y, "plan_rub": c * y, "fact_rub": None,
+                               "capital_start": c, "flows": 0.0, "plan_pct": y, "plan_rub": c * y, "plan_net": net(c * y),
+                               "fact_net": None, "tax_rub": None, "fact_rub": None,
                                "fact_pct": None, "remaining": None, "diff": None, "finish": None})
                 c = c * (1 + y) + deposits
                 m = _add_months(m, 1)

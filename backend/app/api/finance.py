@@ -750,7 +750,8 @@ def income_goal(session: Session = SessionDep):
     st = settings_svc.get_all(session)
     d = lambda k: date.fromisoformat(st[k]) if st.get(k) else None  # noqa: E731
     return fc.income_goal(ctx.book, ctx.rate, ctx.today, float(st["fin_income_goal"]), d("fin_income_goal_date"),
-                          d("fin_income_plan_start"), bool(st.get("fin_income_count_work", True)))
+                          d("fin_income_plan_start"), bool(st.get("fin_income_count_work", True)),
+                          float(st.get("fin_income_tax", 0.13)))
 
 
 @router.put("/income-goal")
@@ -759,7 +760,8 @@ def set_income_goal(data: FinIncomeGoalIn, session: Session = SessionDep):
     st = settings_svc.get_all(session)
     old = (float(st["fin_income_goal"]), st.get("fin_income_goal_date"), bool(st.get("fin_income_count_work", True)))
     new_date = data.goal_date.isoformat() if data.goal_date else None
-    values = {"fin_income_goal": data.goal, "fin_income_goal_date": new_date, "fin_income_count_work": data.count_work}
+    values = {"fin_income_goal": data.goal, "fin_income_goal_date": new_date, "fin_income_count_work": data.count_work,
+              "fin_income_tax": data.tax}
     if data.plan_start:
         values["fin_income_plan_start"] = data.plan_start.replace(day=1).isoformat()
     elif old != (data.goal, new_date, data.count_work) or not st.get("fin_income_plan_start"):
