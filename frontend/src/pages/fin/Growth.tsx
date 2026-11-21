@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import type { EChartsOption } from 'echarts'
-import { Target } from 'lucide-react'
+import { Check, Clock, Target, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { api } from '../../api'
 import { axisStyle, baseOption, ChartCard, EChart, useChartTokens } from '../../charts/EChart'
@@ -27,7 +27,14 @@ interface Goal {
     yield: number; need_from_capital: number; capital_needed: number | null; months: number | null; date: string | null }
   scenarios: { yield: number; capital_needed: number; months: number | null; date: string | null }[]
   target: { date: string; months: number; yield: number | null; saving_needed: number | null } | null
+  plan: Plan
 }
+interface PlanRow {
+  start: string; label: string; kind: 'past' | 'current' | 'future'; status: 'done' | 'missed' | 'running' | 'planned' | 'impossible' | 'no_capital'
+  capital_start: number; plan_pct: number | null; plan_rub: number | null; fact_rub: number | null; fact_pct: number | null
+  remaining: number | null; diff: number | null
+}
+interface Plan { mode: 'date' | 'month'; rows: PlanRow[]; done: number; missed: number; first_pct: number | null; current_pct: number | null; rebuilt: boolean }
 interface Split { capital_start: number; capital_end: number; delta: number; pct: number | null; savings: number; trading: number; moved: number; other: number }
 interface Change {
   capital: number
@@ -196,6 +203,65 @@ function PeakChart({ c }: { c: Change }) {
   )
 }
 
+const STATUS: Record<PlanRow['status'], { icon: React.ReactNode; text: string; cls: string }> = {
+  done: { icon: <Check size={15} />, text: 'выполнено', cls: 'st-done' },
+  missed: { icon: <X size={15} />, text: 'не выполнено', cls: 'st-missed' },
+  running: { icon: <Clock size={14} />, text: 'идёт', cls: 'st-running' },
+  planned: { icon: null, text: 'план', cls: 'st-planned' },
+  impossible: { icon: <X size={15} />, text: 'недостижимо', cls: 'st-missed' },
+  no_capital: { icon: null, text: 'нет капитала', cls: 'st-planned' },
+}
+
+/** План по месяцам: сколько % капитала нужно заработать в каждом месяце, факт и ✓/✗. Провал — план следующих месяцев выше. */
+function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
+  const [all, setAll] = useState(false)
+  const p = g.plan
+  const past = p.rows.filter((r) => r.kind !== 'future')
+  const future = p.rows.filter((r) => r.kind === 'future')
+  const shown = [...past, ...(all ? future : future.slice(0, 6))]
+  return (
+    <div className="card" style={{ overflowX: 'auto' }}>
+      <div className="card-head"><h3>План по месяцам</h3>
+        <span className="hint">{p.mode === 'date' ? `сколько % капитала нужно заработать каждый месяц, чтобы выйти на ${rub(g.goal)} к ${dayjs(g.goal_date).format('D MMMM YYYY')}`
+          : `сколько % капитала нужно заработать, чтобы доход месяца был ${rub(g.goal)}`}</span>
+        <div className="right small"><span className="st-done">✓ {p.done}</span> · <span className="st-missed">✗ {p.missed}</span></div></div>
+      {p.rebuilt && p.first_pct != null && p.current_pct != null && (
+        <div className={`${p.current_pct > p.first_pct ? 'warn-box' : 'ok-box'} small`} style={{ marginBottom: 10 }}>
+          План перестроен: был {pct(p.first_pct, 2)} в месяц, сейчас {pct(p.current_pct, 2)} —
+          {p.current_pct > p.first_pct ? ' невыполненные месяцы нужно догонять.' : ' перевыполнение снизило нагрузку.'}</div>
+      )}
+      {p.mode === 'month' && <div className="small muted" style={{ marginBottom: 8 }}>
+        <button className="link-btn" onClick={onGoal}>Задайте дату цели</button> — план выстроится по месяцам до неё и будет перестраиваться после невыполненных месяцев.</div>}
+      {!shown.length ? <div className="muted small">Нет данных — добавьте операции и сделки.</div> : (
+        <table className="table plan-table">
+          <thead><tr><th>Месяц</th><th className="r">Капитал на начало</th><th className="r">План, %</th><th className="r">План, ₽</th>
+            <th className="r">Факт, ₽</th><th className="r">Факт, %</th><th className="r">Осталось</th><th>Статус</th></tr></thead>
+          <tbody>{shown.map((r) => {
+            const st = STATUS[r.status]
+            return (
+              <tr key={r.start} className={`plan-${r.kind}`}>
+                <td className="nowrap"><b>{r.label}</b></td>
+                <td className="r num">{rub(r.capital_start)}{r.kind === 'future' && <span className="muted small"> прогноз</span>}</td>
+                <td className="r num"><b>{r.plan_pct != null ? pct(r.plan_pct, 2) : '—'}</b></td>
+                <td className="r num">{rub(r.plan_rub)}</td>
+                <td className={`r num ${cls(r.fact_rub)}`}>{r.fact_rub != null ? rub(r.fact_rub, true) : ''}</td>
+                <td className={`r num ${cls(r.fact_pct)}`}>{r.fact_pct != null ? pct(r.fact_pct, 2, true) : ''}</td>
+                <td className="r num">{r.kind === 'current' ? (r.remaining ? <b>{rub(r.remaining)}</b> : '—')
+                  : r.kind === 'past' && r.diff != null ? <span className={cls(r.diff)}>{rub(r.diff, true)}</span> : ''}</td>
+                <td className="nowrap"><span className={`plan-st ${st.cls}`}>{st.icon}{st.text}</span></td>
+              </tr>
+            )
+          })}</tbody>
+        </table>
+      )}
+      {future.length > 6 && <button className="link-btn small" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>
+        {all ? 'Свернуть' : `Показать все ${future.length} мес. до цели`}</button>}
+      <div className="small muted" style={{ marginTop: 8 }}>Факт — трейдинг и доходы от капитала (работа в план не входит: она уже учтена в цели).
+        «Осталось» у прошлых месяцев — перевыполнение (+) или недобор (−). План каждого месяца считается на его начало.</div>
+    </div>
+  )
+}
+
 /** Доход и капитал: цель дохода в месяц (сколько % капитала добрать, когда выйду на цель) и как меняется капитал. */
 export default function Growth() {
   const gq = useQuery({ queryKey: ['fin', 'income-goal'], queryFn: () => api.get<Goal>('/api/fin/income-goal') })
@@ -297,6 +363,7 @@ export default function Growth() {
           </div>
         </div>
 
+        <PlanTable g={g} onGoal={() => setEdit(true)} />
         <IncomeChart g={g} />
 
         <div className="card" style={{ overflowX: 'auto' }}>

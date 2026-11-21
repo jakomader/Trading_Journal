@@ -208,3 +208,29 @@ def test_income_goal_and_capital_change():
     assert prev_row["delta"] == pytest.approx(130_000) and prev_row["savings"] == 90_000 and prev_row["trading"] == 40_000
     assert prev_row["other"] == pytest.approx(0) and prev_row["pct"] == pytest.approx(130_000 / 2_000_000)
     assert ch["drawdown"]["max"] == 0 and ch["best"]["start"] == prev
+
+
+def test_income_plan_rebuilds_after_miss():
+    """План месяца — от капитала на его начало: месяц не выполнен → капитал ниже пути → план следующих выше."""
+    today = date(2026, 3, 10)
+    goal_date = date(2027, 12, 31)
+    need, saving = 200_000, 50_000
+
+    def month(ms, cap0, earned, total=1):
+        return {"start": ms, "label": str(ms), "capital_start": cap0, "trading": earned, "from_capital": 0.0,
+                "total": total, "expense": 0.0}
+    y1 = fc.yield_for(3_000_000, saving, need, fc._months_between(date(2026, 1, 1), goal_date))
+    ok = 3_000_000 * y1 + 10  # январь выполнен
+    months = [month(date(2026, 1, 1), 3_000_000, ok),
+              month(date(2026, 2, 1), 3_000_000 + ok + saving, 0.0),  # февраль провален
+              month(date(2026, 3, 1), 3_000_000 + ok + 2 * saving, 0.0)]
+    p = fc.income_plan(months, today, goal_date, need, saving, 3_000_000 + ok + 2 * saving)
+    jan, feb, mar = p["rows"][:3]
+    assert jan["status"] == "done" and feb["status"] == "missed" and mar["status"] == "running"
+    assert mar["plan_pct"] > feb["plan_pct"] > 0 and p["rebuilt"] and p["done"] == 1 and p["missed"] == 1
+    assert mar["remaining"] == pytest.approx(mar["plan_rub"])
+    fut = [r for r in p["rows"] if r["kind"] == "future"]
+    assert fut and fut[0]["start"] == date(2026, 4, 1) and fut[-1]["start"] <= date(2027, 12, 1)
+    # без даты цели: план месяца — добрать цель в этом же месяце
+    q = fc.income_plan(months, today, None, need, saving, 0)
+    assert q["mode"] == "month" and q["rows"][0]["plan_pct"] == pytest.approx(need / 3_000_000)

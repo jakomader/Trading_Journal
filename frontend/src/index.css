@@ -927,3 +927,10 @@ button.task-group-h { color: var(--text-2); }
 .need-row { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .need-row > span:first-child { width: 120px; color: var(--text-2); font-size: 13px; }
 .need-row b { font-size: 17px; }
+.plan-st { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 12px; padding: 3px 9px; border-radius: 999px; }
+.st-done { color: var(--pos); } .plan-st.st-done { background: var(--pos-soft); }
+.st-missed { color: var(--neg); } .plan-st.st-missed { background: var(--neg-soft); }
+.plan-st.st-running { background: var(--warn-soft); color: var(--warn); }
+.plan-st.st-planned { color: var(--muted); font-weight: 600; }
+.plan-table tr.plan-current td { background: var(--surface-2); }
+.plan-table tr.plan-future td { color: var(--text-2); }
