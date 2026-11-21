@@ -562,15 +562,15 @@ def _months_between(a: date, b: date) -> int:
 def portfolio_month(book: Book, rate: RateFn, ms: date, until: datetime) -> dict:
     """Торговый портфель за месяц (счета, входящие в капитал), ₽: стоимость на начало, пополнения/выводы, результат сделок.
 
-    Счёт, открытый внутри месяца, — пополнение портфеля на его начальный депозит."""
+    Начальный депозит счёта, открытого внутри месяца, — стоимость на начало, а не пополнение."""
     start, end = _start_of(ms), min(_end_of(calc.month_end(ms)), until)
     cap0 = flows = pnl = 0.0
     for t in book.trading:
         if not t.in_capital:
             continue
         cap0 += trading_balance(t, start - timedelta(microseconds=1)) * rate(ms, t.currency)
-        if start.date() <= t.start <= end.date() and t.start > ms:
-            flows += t.initial * rate(t.start, t.currency)
+        if ms < t.start <= end.date():
+            cap0 += t.initial * rate(t.start, t.currency)
         flows += sum(v * rate(at.date(), t.currency) for at, v in t.flows if start <= at <= end)
         pnl += sum(v * rate(at.date(), t.currency) for at, v in t.pnl if start <= at <= end)
     base = cap0 + flows
@@ -583,8 +583,8 @@ def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: d
                 scenarios: Sequence[float] = (0.01, 0.02, 0.03, 0.05)) -> dict:
     """Цель дохода в месяц и план торгового портфеля: сколько % портфеля нужно зарабатывать сделками.
 
-    Портфелю нужно приносить цель минус средний доход от работы (если count_work). Портфель растёт на результат
-    сделок (реинвестируется) и на пополнения (среднее за последние месяцы). Цель достигнута, когда портфель × % ≥ нужного."""
+    Портфелю нужно приносить цель минус средний доход от работы (если count_work). В прогнозе портфель растёт
+    только на результат сделок (реинвестируется); пополнения не выдумываются — учитываются, когда сделаны. Цель достигнута, когда портфель × % ≥ нужного."""
     now = datetime.now()
     ms_now = date(today.year, today.month, 1)
     first = max(date(book.start.year, book.start.month, 1), _add_months(ms_now, -12))
@@ -604,7 +604,7 @@ def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: d
     plived = [x for x in pm[k0:-1] if x["base"] > 0]
     pbasis = plived[-6:] or pm[-1:]
     y = _median([x["yield"] for x in pbasis if x["yield"] is not None]) or 0.0
-    deposits = _avg([x["flows"] for x in pbasis])  # среднее пополнение портфеля в месяц (выводы — минус)
+    deposits = 0.0  # будущих пополнений в прогнозе нет: план меняют только реальные пополнения
     port = sum(trading_balance(t, None) * rate(today, t.currency) for t in book.trading if t.in_capital)
     n = grow(port, y, deposits, need) if y > 0 or need == 0 else None
 
@@ -623,7 +623,7 @@ def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: d
         "goal": goal, "goal_date": goal_date, "count_work": count_work, "portfolio": port, "month": cur, "months": months,
         "plan": plan,
         "pace": {"months_used": len(pbasis), "avg_total": avg_total, "share_of_goal": avg_total / goal if goal else None,
-                 "work": work, "expense": expense, "yield": y, "deposits": deposits, "need": need,
+                 "work": work, "expense": expense, "yield": y, "need": need,
                  "capital_needed": need / y if y > 0 else None, "months": n, "date": _add_months(today, n) if n is not None else None},
         "scenarios": [scen(x) for x in sorted({*scenarios, *([round(y, 4)] if y > 0 else [])})] if need > 0 else [],
         "target": target,

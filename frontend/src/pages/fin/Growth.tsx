@@ -20,7 +20,7 @@ interface Goal {
   month: IncomeMonth
   months: IncomeMonth[]
   pace: { months_used: number; avg_total: number; share_of_goal: number | null; work: number; expense: number
-    yield: number; deposits: number; need: number; capital_needed: number | null; months: number | null; date: string | null }
+    yield: number; need: number; capital_needed: number | null; months: number | null; date: string | null }
   scenarios: { yield: number; capital_needed: number; months: number | null; date: string | null }[]
   target: { date: string; months: number; yield: number | null; saving_needed: number | null } | null
   plan: Plan
@@ -341,7 +341,6 @@ export default function Growth() {
               <span>Портфелю нужно приносить</span><span><b>{rub(pace.need)}</b> в месяц</span>
               <span>Торговый портфель</span><span>{rub(g.portfolio)}</span>
               <span>Доходность сделок</span><span className={cls(pace.yield)}>{pct(pace.yield, 2)} в месяц · ≈ {pct(yearly(pace.yield), 0)} годовых</span>
-              <span>Пополнения портфеля</span><span className={cls(pace.deposits)}>{rub(pace.deposits, true)} в месяц</span>
             </div>
             <p style={{ margin: '0 0 10px' }}>
               {pace.need === 0 ? <>Работа уже даёт цель — всё, что приносит портфель, сверху.</>
@@ -376,7 +375,7 @@ export default function Growth() {
                 )
               })}</tbody>
             </table>}
-            <div className="small muted" style={{ marginTop: 6 }}>Темп — по {pace.months_used} последним месяцам. Результат сделок остаётся в портфеле, пополнения добавляются.</div>
+            <div className="small muted" style={{ marginTop: 6 }}>Темп — по {pace.months_used} последним месяцам. Результат сделок остаётся в портфеле; будущие пополнения в прогноз не закладываются.</div>
           </div>
         </div>
 

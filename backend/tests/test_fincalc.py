@@ -241,3 +241,16 @@ def test_portfolio_plan_deposit_miss_and_overperformance():
     # без даты: план месяца — сразу нужное от базы
     m = fc.portfolio_plan([_pm(date(2026, 4, 1), 3_000_000, 0.0)], today, None, need, 0.0, 3_000_000)
     assert m["mode"] == "month" and m["rows"][0]["plan_pct"] == pytest.approx(0.1)
+
+
+def test_new_account_deposit_is_start_not_monthly_deposit():
+    """Счёт открыт посреди месяца: депозит — стоимость на начало, не пополнение; в прогнозе пополнений нет."""
+    today = date.today()
+    opened = date(today.year, today.month, 1) + timedelta(days=min(today.day - 1, 10)) if today.day > 1 else date(today.year, today.month, 1)
+    b = fc.Book(wallets=[], ops=[], trading=[fc.TradingIn(1, "Счёт", "RUB", True, opened, 86_636.35)])
+    g = fc.income_goal(b, rub, today, 500_000, date(2035, 1, 1), plan_start=date(today.year, today.month, 1), count_work=False)
+    rows = g["plan"]["rows"]
+    assert rows[0]["kind"] == "current" and rows[0]["flows"] == 0 and rows[0]["capital_start"] == pytest.approx(86_636.35)
+    assert all(r["flows"] == 0 for r in rows if r["kind"] == "future")
+    fut = [r for r in rows if r["kind"] == "future"]
+    assert fut and fut[1]["capital_start"] == pytest.approx(fut[0]["capital_start"] * (1 + fut[0]["plan_pct"]))
