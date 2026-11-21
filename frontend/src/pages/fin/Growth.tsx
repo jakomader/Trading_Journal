@@ -27,7 +27,7 @@ interface Goal {
 }
 interface PlanRow {
   start: string; label: string; kind: 'past' | 'current' | 'future'; status: 'done' | 'missed' | 'running' | 'planned' | 'impossible' | 'no_capital'
-  capital_start: number; flows: number; base: number; plan_pct: number | null; plan_rub: number | null
+  capital_start: number; flows: number; plan_pct: number | null; plan_rub: number | null
   fact_rub: number | null; fact_pct: number | null; remaining: number | null; diff: number | null; finish: string | null
 }
 interface Plan {
@@ -217,7 +217,7 @@ const STATUS: Record<PlanRow['status'], { icon: React.ReactNode; text: string; c
   no_capital: { icon: null, text: 'нет капитала', cls: 'st-planned' },
 }
 
-/** План портфеля по месяцам: % от (стоимость на начало + пополнения), факт — только сделки, ✓/✗.
+/** План портфеля по месяцам: % от стоимости на начало месяца, факт — только сделки, ✓/✗.
  *  Отстали — % растёт, чтобы успеть к дате; перевыполнили — % прежний, а цель ближе. */
 function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
   const [all, setAll] = useState(false)
@@ -259,7 +259,7 @@ function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
                 <td className="r num">{rub(r.capital_start)}{r.kind === 'future' && <span className="muted small"> прогноз</span>}</td>
                 <td className={`r num ${r.kind === 'future' ? 'muted' : cls(r.flows)}`}>{Math.abs(r.flows) >= 1 ? rub(r.flows, true) : '—'}</td>
                 <td className="r num"><b>{r.plan_pct != null ? pct(r.plan_pct, 2) : '—'}</b></td>
-                <td className="r num" title={r.plan_pct != null ? `${pct(r.plan_pct, 2)} от ${rub(r.base)} (на начало + пополнения)` : undefined}>{rub(r.plan_rub)}</td>
+                <td className="r num" title={r.plan_pct != null ? `${pct(r.plan_pct, 2)} от ${rub(r.capital_start)} — портфеля на начало месяца` : undefined}>{rub(r.plan_rub)}</td>
                 <td className={`r num ${cls(r.fact_rub)}`}>{r.fact_rub != null ? rub(r.fact_rub, true) : ''}</td>
                 <td className={`r num ${cls(r.fact_pct)}`}>{r.fact_pct != null ? pct(r.fact_pct, 2, true) : ''}</td>
                 <td className="r num">{r.kind === 'current' ? (r.remaining ? <b>{rub(r.remaining)}</b> : '—')
@@ -272,9 +272,9 @@ function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
       )}
       {future.length > 6 && <button className="link-btn small" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>
         {all ? 'Свернуть' : `Показать все ${future.length} мес. до цели`}</button>}
-      <div className="small muted" style={{ marginTop: 8 }}>План в ₽ — процент от стоимости портфеля на начало месяца плюс пополнения этого месяца:
-        пополнили счёт — сумма плана выросла. Засчитывается только результат сделок. Отстали — процент растёт, чтобы успеть к дате;
-        перевыполнили — процент прежний, а цель приближается. «Осталось» у прошлых месяцев — перевыполнение (+) или недобор (−).</div>
+      <div className="small muted" style={{ marginTop: 8 }}>План в ₽ — процент от стоимости портфеля на начало месяца; засчитывается только результат сделок.
+        Пополнение не меняет план текущего месяца — со следующего месяца портфель больше, и пересчитываются нужный процент и срок.
+        Отстали — процент растёт, чтобы успеть к дате; перевыполнили или пополнили — цель приближается. «Осталось» у прошлых месяцев — перевыполнение (+) или недобор (−).</div>
     </div>
   )
 }
@@ -327,7 +327,7 @@ export default function Growth() {
                 <div className="need-row"><span>План</span><b>{pct(cur.plan_pct, 2)}</b><span className="muted">= {rub(cur.plan_rub)}</span></div>
                 <div className="need-row"><span>Сделки</span><b className={cls(cur.fact_rub)}>{rub(cur.fact_rub, true)}</b><span className="muted">{cur.fact_pct != null ? pct(cur.fact_pct, 2, true) : ''}</span></div>
                 <div className="need-row"><span>Осталось</span><b>{cur.remaining ? rub(cur.remaining) : '—'}</b>
-                  {cur.remaining && cur.base > 0 ? <span className="muted">{pct(cur.remaining / cur.base, 2)} портфеля</span> : null}
+                  {cur.remaining && cur.capital_start > 0 ? <span className="muted">{pct(cur.remaining / cur.capital_start, 2)} портфеля</span> : null}
                   <span className={`plan-st ${STATUS[cur.status].cls}`}>{STATUS[cur.status].icon}{STATUS[cur.status].text}</span></div>
               </div>
             )}

@@ -632,29 +632,29 @@ def income_goal(book: Book, rate: RateFn, today: date, goal: float, goal_date: d
 
 def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need: float, deposits: float,
                    port_now: float, plan_start: date | None = None, future_limit: int = 120) -> dict:
-    """План портфеля по месяцам: % от (стоимость на начало + пополнения месяца), факт — только сделки, ✓/✗.
+    """План портфеля по месяцам: % от стоимости портфеля на начало месяца, факт — только сделки, ✓/✗.
 
     Базовый % — тот, что нужен на старте плана, чтобы выйти на цель к дате. Отстали — % растёт, чтобы успеть
     к дате; перевыполнили — % не снижается, а цель достигается раньше (меньше месяцев).
-    Пополнение увеличивает базу: тот же % — больше рублей, и выполненный месяц может стать невыполненным.
-    Без даты цели план месяца — сразу заработать нужное: need / база."""
+    Пополнение не меняет план текущего месяца (он от стоимости на начало), а со следующего месяца портфель больше:
+    пересчитываются нужный % и срок. Без даты цели план месяца — сразу заработать нужное: need / портфель на начало."""
     ms_now = date(today.year, today.month, 1)
     start = date(plan_start.year, plan_start.month, 1) if plan_start else None
-    months = [x for x in pm if (start is None or x["start"] >= start) and (x["base"] > 0 or x["start"] == ms_now)]
+    months = [x for x in pm if (start is None or x["start"] >= start) and (x["capital_start"] > 0 or x["start"] == ms_now)]
     rows, y_base = [], None
     for x in months:
         running = x["start"] == ms_now
-        cap0, base = x["capital_start"], x["base"]
+        cap0 = x["capital_start"]
         if goal_date:
             left = max(_months_between(x["start"], goal_date), 1)
-            y_req = yield_for(cap0 if cap0 > 0 else base, deposits, need, left)
+            y_req = yield_for(cap0, deposits, need, left) if cap0 > 0 else None
             if y_base is None and y_req is not None:
                 y_base = y_req
             y = None if y_req is None else max(y_req, y_base or 0.0)
         else:
-            y = need / base if base > 0 else None
-        target = base * y if y is not None else None
-        if base <= 0:
+            y = need / cap0 if cap0 > 0 else None
+        target = cap0 * y if y is not None else None
+        if cap0 <= 0:
             status = "no_capital"
         elif y is None:
             status = "impossible"
@@ -664,11 +664,11 @@ def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need
             status = "running" if running else "missed"
         finish = None
         if goal_date and y:
-            k = grow(cap0 if cap0 > 0 else base, y, deposits, need)
+            k = grow(cap0, y, deposits, need)
             finish = _add_months(x["start"], k) if k is not None else None
         rows.append({"start": x["start"], "label": x["label"], "kind": "current" if running else "past", "status": status,
-                     "capital_start": cap0, "flows": x["flows"], "base": base, "plan_pct": y, "plan_rub": target,
-                     "fact_rub": x["pnl"], "fact_pct": x["pnl"] / base if base > 0 else None,
+                     "capital_start": cap0, "flows": x["flows"], "plan_pct": y, "plan_rub": target,
+                     "fact_rub": x["pnl"], "fact_pct": x["pnl"] / cap0 if cap0 > 0 else None,
                      "remaining": max(target - x["pnl"], 0.0) if target is not None else None,
                      "diff": x["pnl"] - target if target is not None else None, "finish": finish})
     # прогноз: со следующего месяца, от сегодняшнего портфеля, пока портфель × % не дорастёт до нужного
@@ -684,10 +684,9 @@ def portfolio_plan(pm: Sequence[dict], today: date, goal_date: date | None, need
                     finish = m
                     break
                 future.append({"start": m, "label": calc.period_label("month", m), "kind": "future", "status": "planned",
-                               "capital_start": c, "flows": deposits, "base": c + deposits, "plan_pct": y,
-                               "plan_rub": (c + deposits) * y, "fact_rub": None, "fact_pct": None, "remaining": None,
-                               "diff": None, "finish": None})
-                c = (c + deposits) * (1 + y)
+                               "capital_start": c, "flows": 0.0, "plan_pct": y, "plan_rub": c * y, "fact_rub": None,
+                               "fact_pct": None, "remaining": None, "diff": None, "finish": None})
+                c = c * (1 + y) + deposits
                 m = _add_months(m, 1)
     past = [r for r in rows if r["kind"] == "past"]
     cur = next((r for r in rows if r["kind"] == "current"), None)

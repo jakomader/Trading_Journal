@@ -197,7 +197,7 @@ def test_income_goal_and_capital_change():
     assert g["pace"]["yield"] == pytest.approx(40_000 / 1_000_000)  # только сделки к портфелю
     assert fc.income_goal(b, rub, today, 300_000, count_work=False)["pace"]["need"] == 300_000
     row = g["plan"]["rows"][-1]
-    assert row["kind"] == "current" and row["base"] == pytest.approx(1_040_000)
+    assert row["kind"] == "current" and row["capital_start"] == pytest.approx(1_040_000)
     assert row["plan_pct"] == pytest.approx(100_000 / 1_040_000) and row["fact_rub"] == 10_000 and row["status"] == "running"
 
     ch = fc.capital_change(b, rub, today)
@@ -212,35 +212,37 @@ def _pm(ms, cap0, pnl, flows=0.0):
     return {"start": ms, "label": str(ms), "capital_start": cap0, "flows": flows, "base": base, "pnl": pnl, "yield": pnl / base}
 
 
-def test_portfolio_plan_deposit_miss_and_overperformance():
+def test_portfolio_plan_deposits_shift_future_not_current_month():
     goal_date, need = date(2028, 12, 31), 300_000
     today = date(2026, 4, 10)
     y0 = fc.yield_for(5_000_000, 0, need, fc._months_between(date(2026, 1, 1), goal_date))
-    # январь: ровно по плану; февраль: заработал план от старой базы, но пополнил счёт — план в рублях вырос → ✗
-    jan = _pm(date(2026, 1, 1), 5_000_000, 5_000_000 * y0 + 1)
-    c = jan["base"] + jan["pnl"]
+    jan = _pm(date(2026, 1, 1), 5_000_000, 5_000_000 * y0 + 1)  # ровно по плану
+    c = jan["capital_start"] + jan["pnl"]
+    # февраль: заработал план от стоимости на начало и пополнил счёт — план февраля не меняется → ✓
     feb = _pm(date(2026, 2, 1), c, c * y0 + 1, flows=1_000_000)
-    c2 = feb["base"] + feb["pnl"]
+    c2 = c + feb["pnl"] + 1_000_000
     mar = _pm(date(2026, 3, 1), c2, 0.0)  # март провален
-    c3 = mar["base"]
-    apr = _pm(date(2026, 4, 1), c3, 0.0)
-    p = fc.portfolio_plan([jan, feb, mar, apr], today, goal_date, need, 0.0, c3, date(2026, 1, 1))
+    apr = _pm(date(2026, 4, 1), c2, 0.0)
+    p = fc.portfolio_plan([jan, feb, mar, apr], today, goal_date, need, 0.0, c2, date(2026, 1, 1))
     r = {x["label"]: x for x in p["rows"]}
-    assert r["2026-01-01"]["status"] == "done" and r["2026-02-01"]["status"] == "missed"
-    assert r["2026-02-01"]["plan_rub"] == pytest.approx(feb["base"] * r["2026-02-01"]["plan_pct"])
+    assert r["2026-01-01"]["status"] == "done" and r["2026-02-01"]["status"] == "done"
+    assert r["2026-02-01"]["plan_rub"] == pytest.approx(c * r["2026-02-01"]["plan_pct"])  # без пополнения
+    assert r["2026-03-01"]["plan_rub"] == pytest.approx(c2 * r["2026-03-01"]["plan_pct"])  # с марта — от большего портфеля
     assert r["2026-03-01"]["status"] == "missed" and r["2026-04-01"]["status"] == "running"
-    assert p["base_pct"] == pytest.approx(y0)
-    # пополнение увеличило портфель — нужный % не ниже базового (перевыполнение не снижает %, а сокращает срок)
-    assert all(x["plan_pct"] >= y0 - 1e-9 for x in p["rows"] if x["plan_pct"] is not None)
-    assert p["finish"] is not None and p["ahead"] is not None and p["ahead"] >= 0
+    assert p["base_pct"] == pytest.approx(y0) and all(x["plan_pct"] >= y0 - 1e-9 for x in p["rows"])
+    # пополнение приблизило цель: срок раньше даты
+    assert p["ahead"] > 0
+    no_dep = fc.portfolio_plan([jan, _pm(date(2026, 2, 1), c, c * y0 + 1), _pm(date(2026, 3, 1), c + c * y0 + 1, 0.0),
+                                _pm(date(2026, 4, 1), c + c * y0 + 1, 0.0)], today, goal_date, need, 0.0, c + c * y0 + 1, date(2026, 1, 1))
+    assert p["ahead"] > (no_dep["ahead"] or 0)
 
-    # большое перевыполнение: цель достигается раньше даты, % остаётся базовым
+    # большое перевыполнение: цель раньше даты, % остаётся базовым
     big = _pm(date(2026, 1, 1), 5_000_000, 2_000_000)
     q = fc.portfolio_plan([big], date(2026, 1, 20), goal_date, need, 0.0, 7_000_000, date(2026, 1, 1))
     assert q["ahead"] > 0 and q["rows"][-1]["plan_pct"] == pytest.approx(q["base_pct"])
-    # без даты: план месяца — сразу нужное от базы
-    m = fc.portfolio_plan([_pm(date(2026, 4, 1), 3_000_000, 0.0)], today, None, need, 0.0, 3_000_000)
-    assert m["mode"] == "month" and m["rows"][0]["plan_pct"] == pytest.approx(0.1)
+    # без даты: план месяца — сразу нужное от портфеля на начало
+    m = fc.portfolio_plan([_pm(date(2026, 4, 1), 3_000_000, 0.0, flows=500_000)], today, None, need, 0.0, 3_500_000)
+    assert m["mode"] == "month" and m["rows"][0]["plan_pct"] == pytest.approx(0.1) and m["rows"][0]["plan_rub"] == pytest.approx(300_000)
 
 
 def test_new_account_deposit_is_start_not_monthly_deposit():
