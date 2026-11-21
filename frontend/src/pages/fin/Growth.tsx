@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import type { EChartsOption } from 'echarts'
 import { Check, Clock, Target, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../../api'
 import { axisStyle, baseOption, ChartCard, EChart, useChartTokens } from '../../charts/EChart'
 import { Loading, Modal, Stat } from '../../components/ui'
@@ -242,7 +243,11 @@ function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
       )}
       {p.mode === 'month' && <div className="small muted" style={{ marginBottom: 8 }}>
         <button className="link-btn" onClick={onGoal}>Задайте дату цели</button> — план выстроится по месяцам до неё.</div>}
-      {!shown.length ? <div className="muted small">Нет торговых счетов в капитале — план считается по ним.</div> : (
+      {g.portfolio <= 0 ? (
+        <div className="warn-box small">Торговый портфель пуст — план считается только по торговым счетам журнала и результату сделок.
+          Кошельки в финансах (даже если кошелёк называется «Торговый счёт») в портфель не входят.{' '}
+          <Link to="/portfolio">Создайте торговый счёт</Link> с начальным депозитом и вносите сделки в журнал — план выстроится сам.</div>
+      ) : !shown.length ? <div className="muted small">Нет данных за месяцы плана.</div> : (
         <table className="table plan-table">
           <thead><tr><th>Месяц</th><th className="r">Портфель на начало</th><th className="r">Пополнения</th><th className="r">План, %</th><th className="r">План, ₽</th>
             <th className="r">Сделки, ₽</th><th className="r">Сделки, %</th><th className="r">Осталось</th><th>Статус</th></tr></thead>
@@ -354,6 +359,8 @@ export default function Growth() {
                 {g.target.saving_needed != null && <div>· или пополнять портфель на <b>{rub(g.target.saving_needed)}</b> в месяц при текущей доходности</div>}
               </div>
             )}
+            {g.portfolio <= 0 && <div className="warn-box small" style={{ marginBottom: 8 }}>Торговых счетов нет — срок не считается: портфель 0 ₽.{' '}
+              <Link to="/portfolio">Создать торговый счёт →</Link></div>}
             {g.scenarios.length > 0 && <table className="table compact" style={{ marginTop: 12 }}>
               <thead><tr><th>Сделки дают в месяц</th><th className="r">≈ в год</th><th className="r">Нужен портфель</th><th className="r">Срок</th><th className="r">Дата</th></tr></thead>
               <tbody>{g.scenarios.map((sc) => {
