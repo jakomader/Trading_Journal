@@ -332,7 +332,7 @@ export default function Growth() {
         <h1>Доход и капитал</h1>
         <span className="sub">цель {rub(g.goal)} в месяц · рост капитала и из чего он складывается</span>
         <div className="actions">
-          {/* временная кнопка — посмотреть салют до выполнения плана */}
+          {/* посмотреть салют в любой момент */}
           <button className="btn btn-ghost" onClick={() => setParty('preview')}><PartyPopper size={15} /> Проверить салют</button>
           <button className="btn btn-primary" onClick={() => setEdit(true)}><Target size={15} /> Цель дохода</button></div>
       </div>
