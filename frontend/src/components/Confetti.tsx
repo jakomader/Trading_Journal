@@ -36,10 +36,12 @@ export default function Confetti({ onDone }: { onDone?: () => void }) {
       [350, W * 0.5, H * 0.3, 110, 13], [700, W * 0.25, H * 0.35, 80, 11], [950, W * 0.75, H * 0.28, 80, 11], [1300, W * 0.5, H * 0.45, 70, 10],
     ]
     const timers = shots.map(([t, x, y, n, p]) => window.setTimeout(() => burst(x, y, n, p), t))
+    const lastShot = Math.max(...shots.map((s) => s[0]))
     let raf = 0
     const t0 = performance.now()
     const tick = (now: number) => {
       ctx.clearRect(0, 0, W, H)
+      let alive = 0
       for (const p of parts) {
         p.vx *= 0.985
         p.vy = p.vy * 0.985 + 0.32 // сопротивление воздуха и гравитация
@@ -47,7 +49,9 @@ export default function Confetti({ onDone }: { onDone?: () => void }) {
         p.y += p.vy
         p.r += p.vr
         if (now - t0 > 2600) p.life -= 0.02
-        if (p.life <= 0 || p.y > H + 20) continue
+        // погасла или вылетела за край (сверху не считается — оттуда ещё упадёт) — удаляется из массива
+        if (p.life <= 0 || p.y > H + 20 || p.x < -20 || p.x > W + 20) continue
+        parts[alive++] = p
         ctx.save()
         ctx.globalAlpha = Math.max(p.life, 0)
         ctx.translate(p.x, p.y)
@@ -62,8 +66,13 @@ export default function Confetti({ onDone }: { onDone?: () => void }) {
         }
         ctx.restore()
       }
-      if (now - t0 < 4600) raf = requestAnimationFrame(tick)
-      else onDone?.()
+      parts.length = alive
+      const over = now - t0 > lastShot + 100 && alive === 0 // все залпы отстреляны и частиц не осталось
+      if (!over && now - t0 < 4600) raf = requestAnimationFrame(tick)
+      else {
+        ctx.clearRect(0, 0, W, H)
+        onDone?.()
+      }
     }
     raf = requestAnimationFrame(tick)
     return () => {
