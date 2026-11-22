@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import type { EChartsOption } from 'echarts'
-import { Check, Clock, Target, X } from 'lucide-react'
+import { Check, Clock, PartyPopper, Target, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api'
@@ -306,7 +306,7 @@ function useCelebration(g: Goal | undefined) {
     try { localStorage.setItem(CELEBRATED, JSON.stringify([...seen, ...fresh].slice(-120))) } catch { /* без хранилища — салют при каждом открытии */ }
     setParty(fresh[fresh.length - 1])
   }, [g])
-  return [party, useCallback(() => setParty(null), [])] as const
+  return [party, useCallback(() => setParty(null), []), setParty] as const
 }
 
 export default function Growth() {
@@ -314,7 +314,7 @@ export default function Growth() {
   const cq = useQuery({ queryKey: ['fin', 'capital-change'], queryFn: () => api.get<Change>('/api/fin/capital/change') })
   const [edit, setEdit] = useState(false)
   const g = gq.data, c = cq.data
-  const [party, endParty] = useCelebration(g)
+  const [party, endParty, setParty] = useCelebration(g)
   const [banner, setBanner] = useState<string | null>(null)
   useEffect(() => {
     if (!party) return
@@ -331,7 +331,10 @@ export default function Growth() {
       <div className="page-head">
         <h1>Доход и капитал</h1>
         <span className="sub">цель {rub(g.goal)} в месяц · рост капитала и из чего он складывается</span>
-        <div className="actions"><button className="btn btn-primary" onClick={() => setEdit(true)}><Target size={15} /> Цель дохода</button></div>
+        <div className="actions">
+          {/* временная кнопка — посмотреть салют до выполнения плана */}
+          <button className="btn btn-ghost" onClick={() => setParty('preview')}><PartyPopper size={15} /> Проверить салют</button>
+          <button className="btn btn-primary" onClick={() => setEdit(true)}><Target size={15} /> Цель дохода</button></div>
       </div>
       <div className="stack">
         <div className="stats-grid">
@@ -454,6 +457,12 @@ export default function Growth() {
       {edit && <GoalModal g={g} onClose={() => setEdit(false)} />}
       {party && <Confetti onDone={endParty} />}
       {banner && (() => {
+        if (banner === 'preview') return (
+          <div className="celebrate" role="status" onClick={() => setBanner(null)}>
+            <div className="celebrate-big">🎉 Цель месяца выполнена!</div>
+            <div>Так будет, когда сделки закроют план месяца</div>
+          </div>
+        )
         const r = g.plan.rows.find((x) => x.start === banner)
         return r ? (
           <div className="celebrate" role="status" onClick={() => setBanner(null)}>
