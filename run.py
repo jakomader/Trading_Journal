@@ -48,7 +48,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Торговый журнал")
     parser.add_argument("--seed", action="store_true", help="импортировать демо-данные из samples/*.xlsx")
     parser.add_argument("--seed-only", action="store_true", help="только импорт демо-данных, без запуска сервера")
-    parser.add_argument("--no-browser", action="store_true", help="не открывать браузер")
+    parser.add_argument("--browser", action="store_true", help="открыть журнал в браузере после запуска")
+    parser.add_argument("--no-browser", action="store_true", help="не открывать браузер (по умолчанию и так не открывается)")
     parser.add_argument("--reload", action="store_true", help="режим разработки (автоперезагрузка)")
     args = parser.parse_args()
 
@@ -64,7 +65,7 @@ def main() -> None:
 
     url = f"http://{config.HOST}:{config.PORT}"
     print(f"Торговый журнал: {url}  (данные: {config.DATA_DIR})")
-    if not args.no_browser:
+    if args.browser and not args.no_browser:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
 
     import uvicorn

@@ -26,7 +26,7 @@ make run            # запуск, откроется http://127.0.0.1:8000
 Без `make`: `python3.12 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt`,
 `cd frontend && npm ci && npm run build`, затем `.venv/bin/python run.py`.
 
-Параметры запуска: `run.py --no-browser`, `--seed`, `--reload`. Порт и папку данных можно сменить переменными
+Параметры запуска: `run.py --browser` (открыть журнал в браузере — по умолчанию не открывается), `--seed`, `--reload`. Порт и папку данных можно сменить переменными
 `JOURNAL_PORT` и `JOURNAL_DATA_DIR`.
 
 ## С чего начать
