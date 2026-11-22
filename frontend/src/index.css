@@ -937,3 +937,11 @@ button.task-group-h { color: var(--text-2); }
 .plan-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .plan-summary > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
 .plan-summary b { font-size: 20px; }
+
+/* Салют при выполнении цели месяца */
+.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 200; }
+.celebrate { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); z-index: 201; padding: 16px 24px; border-radius: 16px; text-align: center;
+  background: var(--surface); border: 1px solid var(--pos); box-shadow: var(--shadow); cursor: pointer; animation: celebrate-in .5s cubic-bezier(.3, 1.5, .5, 1); max-width: calc(100vw - 32px); }
+.celebrate-big { font-size: 22px; font-weight: 800; color: var(--pos); margin-bottom: 4px; }
+@keyframes celebrate-in { from { transform: translate(-50%, -20px) scale(.9); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .celebrate { animation: none; } }

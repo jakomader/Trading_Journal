@@ -2,10 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import type { EChartsOption } from 'echarts'
 import { Check, Clock, Target, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api'
 import { axisStyle, baseOption, ChartCard, EChart, useChartTokens } from '../../charts/EChart'
+import Confetti from '../../components/Confetti'
 import { Loading, Modal, Stat } from '../../components/ui'
 import { parseNum } from '../../finStore'
 import { fmtDate, money, num, pct } from '../../format'
@@ -287,11 +288,40 @@ function PlanTable({ g, onGoal }: { g: Goal; onGoal: () => void }) {
 }
 
 /** Доход и капитал: цель дохода в месяц (сколько % капитала добрать, когда выйду на цель) и как меняется капитал. */
+const CELEBRATED = 'growth-celebrated-months'
+const readCelebrated = (): string[] => {
+  try { return JSON.parse(localStorage.getItem(CELEBRATED) ?? '[]') } catch { return [] }
+}
+
+/** Месяц плана выполнен и ещё не отпразднован — салют при первом открытии страницы (один раз на месяц). */
+function useCelebration(g: Goal | undefined) {
+  const [party, setParty] = useState<string | null>(null)
+  useEffect(() => {
+    if (!g) return
+    const done = g.plan.rows.filter((r) => r.kind !== 'future' && r.status === 'done').map((r) => r.start)
+    if (!done.length) return
+    const seen = readCelebrated()
+    const fresh = done.filter((d) => !seen.includes(d))
+    if (!fresh.length) return
+    try { localStorage.setItem(CELEBRATED, JSON.stringify([...seen, ...fresh].slice(-120))) } catch { /* без хранилища — салют при каждом открытии */ }
+    setParty(fresh[fresh.length - 1])
+  }, [g])
+  return [party, useCallback(() => setParty(null), [])] as const
+}
+
 export default function Growth() {
   const gq = useQuery({ queryKey: ['fin', 'income-goal'], queryFn: () => api.get<Goal>('/api/fin/income-goal') })
   const cq = useQuery({ queryKey: ['fin', 'capital-change'], queryFn: () => api.get<Change>('/api/fin/capital/change') })
   const [edit, setEdit] = useState(false)
   const g = gq.data, c = cq.data
+  const [party, endParty] = useCelebration(g)
+  const [banner, setBanner] = useState<string | null>(null)
+  useEffect(() => {
+    if (!party) return
+    setBanner(party)
+    const t = window.setTimeout(() => setBanner(null), 6000)
+    return () => clearTimeout(t)
+  }, [party])
   if (!g || !c) return <Loading />
   const m = g.month, pace = g.pace
   const [wWeek, wMonth, , wYear, wAll] = c.windows
@@ -422,6 +452,17 @@ export default function Growth() {
         </div>
       </div>
       {edit && <GoalModal g={g} onClose={() => setEdit(false)} />}
+      {party && <Confetti onDone={endParty} />}
+      {banner && (() => {
+        const r = g.plan.rows.find((x) => x.start === banner)
+        return r ? (
+          <div className="celebrate" role="status" onClick={() => setBanner(null)}>
+            <div className="celebrate-big">🎉 Цель месяца выполнена!</div>
+            <div>{r.label}: сделки дали <b>{rub(r.fact_rub, true)}</b> при плане {rub(r.plan_rub)}
+              {r.fact_pct != null ? ` — ${pct(r.fact_pct, 2, true)} портфеля` : ''}</div>
+          </div>
+        ) : null
+      })()}
     </>
   )
 }
