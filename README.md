@@ -20,7 +20,7 @@ RUB / USD / USDT, лимиты убытков с блокировкой, ста�
 ```bash
 make install        # venv + зависимости + сборка фронтенда
 make seed           # (по желанию) демо-данные: импорт samples/Торговый_журнал_RUB_USD.xlsx в счёт «Демо (Excel)»
-make run            # запуск, откроется http://127.0.0.1:8000
+make run            # запуск на http://127.0.0.1:8000 (браузер сам не открывается)
 ```
 
 Без `make`: `python3.12 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt`,
