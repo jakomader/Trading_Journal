@@ -188,8 +188,20 @@ def delete_operation(session: Session, o: FinOperation) -> None:
 # --- Регулярные платежи ---------------------------------------------------------------------------------
 
 
-def make_recurring_op(r: FinRecurring, on: date) -> FinOperation:
-    return FinOperation(at=datetime.combine(on, datetime.min.time()).replace(hour=12), kind=r.kind, amount=r.amount,
+def recurring_ready(r: FinRecurring) -> bool:
+    """Кошельки платежа на месте (удалённый кошелёк обнуляет ссылку — провести такой платёж нельзя)."""
+    return r.wallet_id is not None and (r.kind != "transfer" or r.to_wallet_id is not None)
+
+
+def make_recurring_op(session: Session, r: FinRecurring, on: date, amount: float | None = None) -> FinOperation:
+    at = datetime.combine(on, datetime.min.time()).replace(hour=12)
+    amount = amount or r.amount
+    to_amount = None
+    if r.kind == "transfer":  # зачисление в валюте получателя — по курсу на дату платежа, как в ручном переводе
+        src, dst = _wallet(session, r.wallet_id), _wallet(session, r.to_wallet_id)
+        if src.currency != dst.currency:
+            to_amount = _amount_in(amount, src.currency, dst.currency, at, session)
+    return FinOperation(at=at, kind=r.kind, amount=amount, to_amount=to_amount,
                         wallet_id=r.wallet_id, to_wallet_id=r.to_wallet_id if r.kind == "transfer" else None,
                         category_id=r.category_id if r.kind != "transfer" else None, description=r.name,
                         comment=r.comment, recurring_id=r.id)
@@ -199,9 +211,11 @@ def process_due(session: Session, today: date | None = None) -> int:
     """Автосоздание операций по наступившим регулярным платежам с флагом auto_create."""
     today = today or date.today()
     created = 0
-    for r in session.scalars(select(FinRecurring).where(FinRecurring.active.is_(True), FinRecurring.auto_create.is_(True))):
+    for r in session.scalars(select(FinRecurring).where(FinRecurring.active.is_(True), FinRecurring.auto_create.is_(True))).all():
+        if not recurring_ready(r):
+            continue
         for d in fc.occurrences(r.next_date, r.every, r.unit, today, r.end_date):
-            session.add(make_recurring_op(r, d))
+            session.add(make_recurring_op(session, r, d))
             r.next_date = fc.advance(d, r.every, r.unit)
             created += 1
         if r.end_date and r.next_date > r.end_date:

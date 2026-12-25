@@ -128,6 +128,12 @@ def delete_wallet(wid: int, session: Session = SessionDep):
         or_(FinOperation.wallet_id == wid, FinOperation.to_wallet_id == wid)))
     if n:
         raise HTTPException(409, f"В кошельке {n} операций — удалите их или отправьте кошелёк в архив")
+    used = session.scalars(select(FinRecurring.name).where(
+        or_(FinRecurring.wallet_id == wid, FinRecurring.to_wallet_id == wid))).all()
+    if used:
+        names = ", ".join(f"«{x}»" for x in used)
+        raise HTTPException(409, f"Кошелёк используется в регулярных платежах: {names} — выберите в них другой кошелёк "
+                                 "или удалите их")
     session.delete(w)
     session.commit()
 
@@ -438,9 +444,9 @@ def delete_recurring(rid: int, session: Session = SessionDep):
 def run_recurring(rid: int, amount: float | None = None, session: Session = SessionDep):
     """Провести ближайший платёж (сумму можно поправить) и перейти к следующей дате."""
     r = _get(session, FinRecurring, rid, "Регулярный платёж")
-    o = fin.make_recurring_op(r, r.next_date)
-    if amount:
-        o.amount = amount
+    if not fin.recurring_ready(r):
+        raise HTTPException(422, "Кошелёк платежа удалён — выберите другой в настройках платежа")
+    o = fin.make_recurring_op(session, r, r.next_date, amount)
     session.add(o)
     r.next_date = fc.advance(r.next_date, r.every, r.unit)
     if r.end_date and r.next_date > r.end_date:

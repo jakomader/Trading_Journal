@@ -174,17 +174,24 @@ def copy_trade(trade_id: int, data: CopyIn, session: Session = SessionDep):
         raise HTTPException(404, "Сделка не найдена")
     src_ledger = trades_svc.account_ledger(session, src.account)
     src_row = src_ledger.by_id.get(src.id)
+    accounts = [trades_svc.get_account(session, i) for i in dict.fromkeys(data.account_ids) if i != src.account_id]
+    if src.status != "missed":  # лимиты — как при обычном сохранении; если счёт заблокирован, не копируем никуда
+        blocked = [(a, chk) for a in accounts if (chk := _check(session, a.id, src.entry_at, None))["blocked"]]
+        if blocked:
+            raise HTTPException(423, detail={
+                "message": " ".join(f"{a.name}: {chk['message']}" for a, chk in blocked),
+                "blocked_until": str(max(chk["blocked_until"] for _, chk in blocked)),
+                "periods": sorted({p for _, chk in blocked for p in chk["exceeded"]}),
+            })
     created = []
-    for acc_id in data.account_ids:
-        if acc_id == src.account_id:
-            continue
-        acc = trades_svc.get_account(session, acc_id)
+    for acc in accounts:
         payload = TradeIn(
             account_id=acc.id, entry_at=src.entry_at, exit_at=src.exit_at, instrument_id=src.instrument_id,
             direction=src.direction, setup=src.setup.name if src.setup else None, grade=src.grade,
             currency=src.currency, fx_rate_manual=src.fx_rate_manual,
             risk_pct=src.risk_pct,
-            entry_price=src.entry_price, exit_price=src.exit_price, stop_loss=src.stop_loss, volume=src.volume, leverage=src.leverage,
+            entry_price=src.entry_price, exit_price=src.exit_price, stop_loss=src.stop_loss,
+            take_profit=src.take_profit, volume=src.volume, leverage=src.leverage,
             pnl=src.pnl, commission=src.commission, plan_followed=src.plan_followed, comment=src.comment,
             tags=[x.name for x in src.tags], status=src.status,
             result_r=(src.result_r if src.result_r is not None else (src_row.r if src_row else None))

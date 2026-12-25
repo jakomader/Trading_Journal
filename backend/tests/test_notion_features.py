@@ -148,3 +148,24 @@ def test_csv_import_notion_journal_export(client):
     assert set(first["executions"]) == {"FVG", "SNR"} and first["style"] == "Swing" and first["calc"]["net_base"] == -100
     assert second["pnl"] == 300 and second["direction"] == "short"
     assert third["status"] == "missed"
+
+
+def test_copy_keeps_take_profit_and_respects_limits(client):
+    a, b, c = (make_account(client, name=n, initial_deposit=100_000) for n in ("Исходный", "Свободный", "Заблокирован"))
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    base = dict(instrument="SBER", direction="long", currency="RUB", risk_pct=0.01, entry_price=100, stop_loss=90, take_profit=130)
+
+    def add(acc, minute, **kw):
+        r = client.post("/api/trades", json={**base, "account_id": acc["id"],
+                                             "entry_at": today.replace(minute=minute).isoformat(), **kw})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    add(c, 1, pnl=-20_000)
+    src, missed = add(a, 2, pnl=1_000), add(a, 3, status="missed", result_r=2)
+    r = client.post(f"/api/trades/{src['id']}/copy", json={"account_ids": [b["id"], c["id"]]})
+    assert r.status_code == 423 and "Заблокирован" in r.json()["detail"]["message"]
+    assert client.get("/api/trades", params={"account_id": b["id"]}).json()["total"] == 0  # не скопировано никуда
+    ok = client.post(f"/api/trades/{src['id']}/copy", json={"account_ids": [b["id"]]})
+    assert client.get(f"/api/trades/{ok.json()['created'][0]}").json()["take_profit"] == 130
+    assert client.post(f"/api/trades/{missed['id']}/copy", json={"account_ids": [c["id"]]}).status_code == 201

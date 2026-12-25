@@ -253,3 +253,43 @@ def test_wishes_with_photo(client):
     assert client.delete(f"/api/fin/wishes/{g['id']}").status_code == 204
     assert not path.exists()  # фото удалено с диска
     assert [x["name"] for x in client.get("/api/fin/wishes").json()] == ["Часы"]
+
+
+def test_recurring_transfer_converts_currency(client):
+    client.put("/api/settings", json={"default_usd_rate": 80})
+    rub, usd = wallet(client, initial=100_000), wallet(client, "Доллары", "USD")
+    base = {"kind": "transfer", "amount": 8_000, "wallet_id": rub["id"], "to_wallet_id": usd["id"], "every": 1, "unit": "year"}
+    balances = lambda: {w["name"]: w["balance"] for w in client.get("/api/fin/wallets").json()}  # noqa: E731
+    r = client.post("/api/fin/recurring", json={**base, "name": "Вручную", "next_date": str(date.today())}).json()
+    o = client.post(f"/api/fin/recurring/{r['id']}/run", params={"amount": 4_000}).json()
+    assert o["amount"] == 4_000 and o["to_amount"] == 50
+    assert balances() == {"Карта": 96_000, "Доллары": 50}
+    client.post("/api/fin/recurring", json={**base, "name": "Сам", "next_date": str(date.today()), "auto_create": True})
+    assert balances() == {"Карта": 88_000, "Доллары": 150}
+
+
+def test_wallet_with_recurring_is_not_deleted(client):
+    w, w2 = wallet(client), wallet(client, "Вторая")
+    r = client.post("/api/fin/recurring", json={"name": "Аренда", "kind": "transfer", "amount": 500, "wallet_id": w["id"],
+                                                "to_wallet_id": w2["id"], "every": 1, "unit": "month",
+                                                "next_date": str(date.today() + timedelta(days=5))}).json()
+    for x in (w, w2):
+        res = client.delete(f"/api/fin/wallets/{x['id']}")
+        assert res.status_code == 409 and "Аренда" in res.json()["detail"]
+    client.delete(f"/api/fin/recurring/{r['id']}")
+    assert client.delete(f"/api/fin/wallets/{w['id']}").status_code == 204
+
+
+def test_recurring_without_wallet_creates_nothing(client):
+    """Платежи, оставшиеся без кошелька от прежних версий, не проводятся ни сами, ни вручную."""
+    from app import db
+    from app.models import FinRecurring
+
+    with db.SessionLocal() as s:
+        r = FinRecurring(name="Старый", kind="expense", amount=500, next_date=date.today(), auto_create=True)
+        s.add(r)
+        s.commit()
+        rid = r.id
+    assert client.get("/api/fin/recurring").status_code == 200
+    assert client.post(f"/api/fin/recurring/{rid}/run").status_code == 422
+    assert client.get("/api/fin/operations").json()["total"] == 0
