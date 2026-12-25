@@ -28,7 +28,7 @@ export function RetBadge({ v }: { v: number }) {
 }
 
 export function DirBadge({ d }: { d: 'long' | 'short' }) {
-  return <span className={`badge ${d === 'long' ? 'badge-pos' : 'badge-neg'}`}>{d === 'long' ? 'Лонг' : 'Шорт'}</span>
+  return <span className={`dir ${d}`}>{d === 'long' ? '↗ Лонг' : '↘ Шорт'}</span>
 }
 
 export function GradeBadge({ g }: { g: Grade | null }) {
@@ -40,11 +40,13 @@ export function OutcomeBadge({ o }: { o: Outcome }) {
   return <span className={`badge ${o === 'win' ? 'badge-pos' : o === 'loss' ? 'badge-neg' : ''}`}>{o === 'win' ? 'Прибыль' : o === 'loss' ? 'Убыток' : 'БУ'}</span>
 }
 
+/** Сообщения о лимитах приходят с сервера со значком в начале; состояние уже показано цветом и рамкой. */
+export const plainStatus = (s: string) => s.replace(/^[^\p{L}\d]+/u, '')
+
 export function LimitBadge({ s }: { s: LimitState | null | undefined }) {
   if (!s) return <span className="muted">—</span>
-  const icon = s === 'stop' ? '⛔' : s === 'near' ? '⚠' : '✅'
   const text = s === 'stop' ? 'Превышен — стоп' : s === 'near' ? 'Близко к лимиту' : 'В норме'
-  return <span className={`badge ${s === 'stop' ? 'badge-neg' : s === 'near' ? 'badge-warn' : 'badge-pos'}`}>{icon} {text}</span>
+  return <span className={`badge ${s === 'stop' ? 'badge-neg' : s === 'near' ? 'badge-warn' : 'badge-pos'}`}>{text}</span>
 }
 
 export function InstrumentLabel({ i, sub }: { i: Instrument | null; sub?: ReactNode }) {

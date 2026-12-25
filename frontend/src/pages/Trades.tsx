@@ -1,18 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import TradeCardModal from '../components/TradeCard'
-import { ArrowDownUp, CalendarDays, Share2, Check, ChevronLeft, ChevronRight, Download, Eye, Image as ImageIcon, LayoutGrid, Rows3, Trash2, X } from 'lucide-react'
+import { ArrowDownUp, CalendarDays, Share2, Check, ChevronLeft, ChevronRight, Download, LayoutGrid, Rows3, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, downloadUrl } from '../api'
 import FiltersBar from '../components/FiltersBar'
 import Lightbox from '../components/Lightbox'
-import { DirBadge, Empty, GradeBadge, InstrumentLabel, Loading, PnlBadge, RBadge, RetBadge } from '../components/ui'
+import { DirBadge, Empty, GradeBadge, InstrumentLabel, Loading, PnlBadge, RBadge, RetBadge, Stat } from '../components/ui'
 import { useLive } from '../live'
-import { DIRECTION_RU, fmtDateTime, fmtDuration, money, pct, rMult, STATUS_RU, WEEKDAYS } from '../format'
+import { DIRECTION_RU, fmtDateTime, fmtDuration, money, num, pct, rMult, STATUS_RU, WEEKDAYS } from '../format'
 import { useAccounts, useCurrentAccount, useScopeParams, useToast } from '../store'
 import type { Currency, Summary, Trade } from '../types'
 import dayjs from 'dayjs'
-import { SidePanel } from './Dashboard'
 
 interface ListResp {
   total: number
@@ -20,20 +19,21 @@ interface ListResp {
   items: Trade[]
 }
 
+// Сначала что и чем кончилось, потом подробности; порядок ячеек в строке таблицы — тот же.
 const COLS: { key: string; label: string; sort?: string; right?: boolean }[] = [
-  { key: 'seq', label: '№', sort: 'date' },
   { key: 'date', label: 'Дата', sort: 'date' },
   { key: 'inst', label: 'Инструмент', sort: 'instrument' },
   { key: 'dir', label: 'Позиция' },
-  { key: 'setup', label: 'Сетап', sort: 'setup' },
-  { key: 'grade', label: 'Оценка', sort: 'grade' },
-  { key: 'tf', label: 'ТФ' },
-  { key: 'dur', label: 'Длит.', sort: 'duration' },
-  { key: 'tags', label: 'Теги' },
-  { key: 'risk', label: 'Риск', sort: 'risk', right: true },
   { key: 'pnl', label: 'P&L', sort: 'pnl', right: true },
   { key: 'r', label: 'R', sort: 'r', right: true },
   { key: 'ret', label: 'Доходность', sort: 'ret', right: true },
+  { key: 'setup', label: 'Сетап', sort: 'setup' },
+  { key: 'grade', label: 'Оценка', sort: 'grade' },
+  { key: 'plan', label: 'План' },
+  { key: 'risk', label: 'Риск', sort: 'risk', right: true },
+  { key: 'tf', label: 'ТФ' },
+  { key: 'dur', label: 'Длит.', sort: 'duration' },
+  { key: 'tags', label: 'Теги' },
   { key: 'shots', label: 'Скрины' },
 ]
 
@@ -93,13 +93,16 @@ export default function Trades() {
   }
 
   const togglePlan = async (t: Trade) => {
-    // в списке комментарий укорочен — берём полную сделку
+    // PUT заменяет сделку целиком: всё, что не передано, стирается, поэтому берём полную сделку и отправляем каждое поле
     const full = await api.get<Trade>(`/api/trades/${t.id}`)
     await api.put(`/api/trades/${t.id}`, {
       account_id: full.account_id, instrument_id: full.instrument?.id, direction: full.direction, entry_at: full.entry_at,
       exit_at: full.exit_at, setup: full.setup, grade: full.grade, currency: full.currency, fx_rate_manual: full.fx_rate_manual,
       risk_pct: full.risk_pct, entry_price: full.entry_price, exit_price: full.exit_price, stop_loss: full.stop_loss,
       volume: full.volume, pnl: full.pnl, commission: full.commission, plan_followed: !full.plan_followed,
+      take_profit: full.take_profit, leverage: full.leverage, status: full.status, result_r: full.result_r,
+      checklist: full.checklist, manage_checklist: full.manage_checklist, checklist_reasons: full.checklist_reasons,
+      timeframe: full.timeframe, style: full.style, executions: full.executions,
       comment: full.comment, tags: full.tags, note_ids: full.notes.map((n) => n.id),
     })
     qc.invalidateQueries()
@@ -128,7 +131,16 @@ export default function Trades() {
         </div>
       </div>
       <FiltersBar />
-      <div className="split">
+      {summary.data && summary.data.trades > 0 && (
+        <div className="stats-grid slim" style={{ marginBottom: 16 }}>
+          <Stat label="Результат" value={money(summary.data.total_pnl, summary.data.currency, { sign: true })} cls={summary.data.total_pnl >= 0 ? 'pos' : 'neg'} foot={rMult(summary.data.total_r)} />
+          <Stat label="Win rate" value={pct(summary.data.win_rate, 1)} foot={`${summary.data.wins} приб. · ${summary.data.losses} убыт. · ${summary.data.breakeven} БУ`} />
+          <Stat label="Средняя прибыль" value={money(summary.data.avg_win, summary.data.currency)} cls="pos" foot={pct(summary.data.avg_win_pct, 2, true)} />
+          <Stat label="Средний убыток" value={money(summary.data.avg_loss, summary.data.currency)} cls="neg" foot={pct(summary.data.avg_loss_pct, 2, true)} />
+          <Stat label="Профит-фактор" value={summary.data.profit_factor === null ? '—' : num(summary.data.profit_factor, 2)} foot={`${summary.data.trades} сделок`} />
+        </div>
+      )}
+      <div>
         {view === 'gallery' && list.data ? (
           <Gallery items={items} ccy={ccy} onOpen={(id) => nav(`/trades/${id}`)} onShots={(i) => setLb({ item: i, image: 0 })} />
         ) : view === 'calendar' && list.data ? (
@@ -141,13 +153,14 @@ export default function Trades() {
                 <thead>
                   <tr>
                     <th><input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(items.map((t) => t.id)))} aria-label="Выбрать все" /></th>
-                    <th>Действия</th>
-                    {showAccount && <th>Счёт</th>}
-                    {COLS.map((c) => (
+                                        {COLS.map((c) => (
                       <th key={c.key} className={`${c.sort ? 'sortable' : ''} ${c.right ? 'r' : ''}`} onClick={() => c.sort && toggleSort(c.sort)}>
                         {c.label} {c.sort && <ArrowDownUp size={12} style={{ opacity: sort.by === c.sort ? 1 : 0.35, verticalAlign: -1 }} />}
                       </th>
                     ))}
+                    {showAccount && <th>Счёт</th>}
+                    <th>№</th>
+                    <th aria-label="Действия" />
                   </tr>
                 </thead>
                 <tbody>
@@ -166,29 +179,9 @@ export default function Trades() {
                             setSelected(s)
                           }} aria-label="Выбрать" />
                         </td>
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <div className="row" style={{ gap: 6 }}>
-                            <button className="icon-btn" title="Открыть" onClick={() => nav(`/trades/${t.id}`)}><Eye size={15} /></button>
-                            <button className="icon-btn" title="Скриншоты" disabled={!shots.length} style={{ opacity: shots.length ? 1 : 0.35 }}
-                              onClick={() => setLb({ item: i, image: 0 })}><ImageIcon size={15} /></button>
-                            <button className="icon-btn" title="Карточка сделки" onClick={() => setShareCard(t)}><Share2 size={15} /></button>
-                            <button className={`icon-btn ${t.plan_followed ? 'active' : ''}`} title={t.plan_followed ? 'План соблюдён' : t.plan_followed === false ? 'План нарушен' : 'Не отмечено'}
-                              onClick={() => togglePlan(t)} style={{ color: t.plan_followed ? 'var(--pos)' : t.plan_followed === false ? 'var(--neg)' : undefined }}>
-                              {t.plan_followed === false ? <X size={15} /> : <Check size={15} />}
-                            </button>
-                          </div>
-                        </td>
-                        {showAccount && <td><span className="row nowrap"><i className="acc-dot" style={{ background: t.account?.color ?? 'var(--s1)' }} />{t.account?.name}</span></td>}
-                        <td className="num muted">{c?.seq ?? '—'}{t.parent_id && <span className="badge" title="Копия сделки" style={{ marginLeft: 4 }}>⧉</span>}</td>
                         <td className="nowrap">{fmtDateTime(t.entry_at)}</td>
                         <td style={{ minWidth: 160 }}><InstrumentLabel i={t.instrument} sub={t.currency !== ccy ? t.currency : t.instrument?.exchange ?? undefined} /></td>
                         <td><DirBadge d={t.direction} /></td>
-                        <td className="small clip" title={t.setup ?? ''}>{t.setup ?? <span className="muted">—</span>}</td>
-                        <td><GradeBadge g={t.grade} />{t.risk_mismatch && <span title="Риск не соответствует оценке" className="badge badge-warn" style={{ marginLeft: 4 }}>!</span>}</td>
-                        <td className="small">{t.timeframe ?? <span className="muted">—</span>}</td>
-                        <td className="small nowrap">{fmtDuration(t.duration_min)}</td>
-                        <td>{t.tags.map((x) => <span key={x} className="badge badge-blue" style={{ marginRight: 4 }}>#{x}</span>)}</td>
-                        <td className="r num">{pct(t.risk_pct, 1)}</td>
                         {c ? (
                           <>
                             <td className="r"><PnlBadge v={c.net_base} ccy={combined ? ccy : t.account?.base_currency ?? ccy} /></td>
@@ -205,11 +198,28 @@ export default function Trades() {
                             <td className="r muted">—</td>
                           </>
                         )}
+                        <td className="small clip" title={t.setup ?? ''}>{t.setup ?? <span className="muted">—</span>}</td>
+                        <td><GradeBadge g={t.grade} />{t.risk_mismatch && <span title="Риск не соответствует оценке" className="badge badge-warn" style={{ marginLeft: 4 }}>!</span>}</td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <button className="icon-btn quiet" title={t.plan_followed ? 'План соблюдён' : t.plan_followed === false ? 'План нарушен' : 'Не отмечено'}
+                            onClick={() => togglePlan(t)} style={{ color: t.plan_followed ? 'var(--pos)' : t.plan_followed === false ? 'var(--neg)' : undefined }}>
+                            {t.plan_followed == null ? '—' : t.plan_followed ? <Check size={16} /> : <X size={16} />}
+                          </button>
+                        </td>
+                        <td className="r num">{pct(t.risk_pct, 1)}</td>
+                        <td className="small">{t.timeframe ?? <span className="muted">—</span>}</td>
+                        <td className="small nowrap">{fmtDuration(t.duration_min)}</td>
+                        <td>{t.tags.map((x) => <span key={x} className="badge badge-blue" style={{ marginRight: 4 }}>#{x}</span>)}</td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="mini-thumbs">
                             {shots.slice(0, 3).map((m, k) => <img key={m.id} src={m.thumb_url!} alt="" onClick={() => setLb({ item: i, image: k })} />)}
-                            {t.media.some((m) => m.link_only) && <span className="badge" title="Есть ссылки без превью">🔗</span>}
+                            {t.media.some((m) => m.link_only) && <span className="badge" title="Есть ссылки без превью">ссылка</span>}
                           </div>
+                        </td>
+                        {showAccount && <td><span className="row nowrap"><i className="acc-dot" style={{ background: t.account?.color ?? 'var(--s1)' }} />{t.account?.name}</span></td>}
+                        <td className="num muted">{c?.seq ?? '—'}{t.parent_id && <span className="badge" title="Копия сделки" style={{ marginLeft: 4 }}>⧉</span>}</td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <button className="icon-btn quiet" title="Карточка сделки" onClick={() => setShareCard(t)}><Share2 size={15} /></button>
                         </td>
                       </tr>
                     )
@@ -220,7 +230,6 @@ export default function Trades() {
           )}
         </div>
         )}
-        {summary.data && summary.data.trades > 0 && <SidePanel s={summary.data} />}
       </div>
       {shareCard && <TradeCardModal trade={shareCard} onClose={() => setShareCard(null)} />}
       {lb && (

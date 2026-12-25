@@ -12,7 +12,7 @@ import { fmtDate, money, plural } from '../../format'
 import { useAccounts, useToast } from '../../store'
 import type { Account, Currency } from '../../types'
 
-const COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
+const COLORS = ['#2340b8', '#cf4a1c', '#1f7a50', '#b27c08', '#962c62', '#147a88', '#6b55b3', '#8a4a35']
 const CCYS: Currency[] = ['RUB', 'USD', 'USDT']
 
 function WalletModal({ wallet, onClose }: { wallet?: Wallet; onClose: () => void }) {
@@ -52,7 +52,7 @@ function WalletModal({ wallet, onClose }: { wallet?: Wallet; onClose: () => void
           <span className="help">остаток учитывается с начала этого дня</span></div>
         <div className="field span-2"><label>Цвет</label>
           <div className="row">{COLORS.map((c) => <button key={c} type="button" onClick={() => set({ color: c })} aria-label={c}
-            style={{ width: 22, height: 22, borderRadius: 6, background: c, border: d.color === c ? '2px solid var(--text)' : '2px solid transparent', cursor: 'pointer' }} />)}</div></div>
+            style={{ width: 22, height: 22, borderRadius: 2, background: c, border: d.color === c ? '2px solid var(--text)' : '2px solid transparent', cursor: 'pointer' }} />)}</div></div>
         <div className="field span-2"><label>Комментарий</label><input value={d.comment} onChange={(e) => set({ comment: e.target.value })} /></div>
         <label className="row small span-2"><input type="checkbox" checked={d.in_capital} onChange={(e) => set({ in_capital: e.target.checked })} /> Входит в капитал</label>
         {wallet && <label className="row small span-2"><input type="checkbox" checked={d.archived} onChange={(e) => set({ archived: e.target.checked })} /> В архиве (скрыт из выбора)</label>}

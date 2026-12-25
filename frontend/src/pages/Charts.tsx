@@ -45,7 +45,7 @@ type Opt = ReturnType<typeof baseOption>
 const signColor = (t: ChartTokens, v: number) => (v >= 0 ? t.pos : t.neg)
 
 function barItem(t: ChartTokens, v: number) {
-  return { value: v, itemStyle: { color: signColor(t, v), borderRadius: v >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } }
+  return { value: v, itemStyle: { color: signColor(t, v), borderRadius: 0 } }
 }
 
 function valueAxis(t: ChartTokens, fmt: (v: number) => string, extra: object = {}) {
@@ -240,7 +240,6 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
       {
         type: 'line', name: 'Баланс', showSymbol: false, lineStyle: { width: 2, color: t.accent }, itemStyle: { color: t.accent },
         data: d.equity.map((p) => ({ value: p.balance, seq: p.seq })),
-        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: t.accent + '33' }, { offset: 1, color: t.accent + '00' }] } },
         markPoint: {
           symbol: 'circle', symbolSize: 9, label: { show: false },
           itemStyle: { color: t.accent, borderColor: t.surface, borderWidth: 2 },
@@ -290,7 +289,7 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
     series: years.map((y, i) => ({
       type: 'heatmap', coordinateSystem: 'calendar', calendarIndex: i,
       data: d.daily.filter((x) => dayjs(x.date).year() === y).map((x) => [x.date, x.pnl, x.trades]),
-      itemStyle: { borderRadius: 3 },
+      itemStyle: { borderRadius: 2 },
     })),
   }
   const calendarHeight = 60 + years.length * 150
@@ -328,7 +327,7 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
     tooltip: tipAxis((v) => `${v} сделок`),
     xAxis: catAxis(t, d.r_hist.map((b) => num(b.from, 1))),
     yAxis: valueAxis(t, (v) => num(v, 0), { minInterval: 1 }),
-    series: [{ type: 'bar', barCategoryGap: '8%', data: d.r_hist.map((b) => ({ value: b.count, itemStyle: { color: b.from >= 0 ? t.pos : t.neg, borderRadius: [4, 4, 0, 0] } })) }],
+    series: [{ type: 'bar', barCategoryGap: '8%', data: d.r_hist.map((b) => ({ value: b.count, itemStyle: { color: b.from >= 0 ? t.pos : t.neg, borderRadius: 0 } })) }],
   }
 
   const cumR: Opt = {
@@ -343,7 +342,7 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
   const groupFmt = (v: number) => (metric === 'pnl' ? kfmt(v) : metric === 'avg_r' ? `${num(v, 1)}R` : pct(v, 0))
   const groupTip = (v: unknown) => (metric === 'pnl' ? money(Number(v), ccy) : metric === 'avg_r' ? rMult(Number(v)) : pct(Number(v), 1))
   const groupBar = (rows: GroupStats[], label: (k: GroupStats['key']) => string, horizontal = false): Opt => {
-    const data = rows.map((g) => (metric === 'win_rate' ? { value: g.win_rate, itemStyle: { color: t.series[0], borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] } } : barItem(t, groupVal(g))))
+    const data = rows.map((g) => (metric === 'win_rate' ? { value: g.win_rate, itemStyle: { color: t.series[0], borderRadius: 0 } } : barItem(t, groupVal(g))))
     const cats = rows.map((g) => label(g.key))
     const tooltip = { ...base.tooltip, trigger: 'axis' as const, formatter: (ps: unknown) => {
       const g = rows[(ps as { dataIndex: number }[])[0].dataIndex]
@@ -351,7 +350,7 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
     } }
     if (horizontal) {
       return { ...base, tooltip, grid: { ...base.grid, left: 8 }, yAxis: catAxis(t, cats, { inverse: true }), xAxis: valueAxis(t, groupFmt),
-        series: [{ type: 'bar', barMaxWidth: 18, data: data.map((x) => ({ ...x, itemStyle: { ...x.itemStyle, borderRadius: groupVal(rows[data.indexOf(x)]) >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] } })) }] }
+        series: [{ type: 'bar', barMaxWidth: 18, data: data.map((x) => ({ ...x, itemStyle: { ...x.itemStyle, borderRadius: 0 } })) }] }
     }
     return { ...base, tooltip, xAxis: catAxis(t, cats), yAxis: valueAxis(t, groupFmt), series: [{ type: 'bar', barMaxWidth: 36, data }] }
   }
@@ -373,7 +372,7 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
       inRange: { color: [t.neg, t.surface2, t.pos] }, textStyle: { color: t.muted }, text: ['прибыль', 'убыток'] },
     series: [{ type: 'heatmap', data: hm.map((c) => [hours.indexOf(c.hour), c.weekday, c.trades, c.pnl]),
       label: { show: true, color: t.text, fontSize: 11, formatter: (p: unknown) => String((p as { value: number[] }).value[2]) },
-      itemStyle: { borderColor: t.surface, borderWidth: 2, borderRadius: 4 } }],
+      itemStyle: { borderColor: t.surface, borderWidth: 2, borderRadius: 2 } }],
   }
 
   const rollX = d.rolling.map((x) => x.seq)
@@ -409,7 +408,7 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
     yAxis: valueAxis(t, (v) => pct(v, 0)),
     dataZoom: [{ type: 'inside' }],
     series: [
-      { type: 'bar', name: 'Факт', barMaxWidth: 16, data: d.goal_weeks.map((w) => ({ value: w.return, itemStyle: { color: t.series[0], borderRadius: w.return >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) },
+      { type: 'bar', name: 'Факт', barMaxWidth: 16, data: d.goal_weeks.map((w) => ({ value: w.return, itemStyle: { color: t.series[0], borderRadius: 0 } })) },
       { type: 'line', name: 'Цель', showSymbol: false, step: 'middle', lineStyle: { width: 2, color: t.series[1] }, data: d.goal_weeks.map((w) => w.goal_return) },
     ],
   }
@@ -423,7 +422,7 @@ function buildOptions(d: ChartsData, t: ChartTokens, ccy: Currency, period: 'wee
     xAxis: catAxis(t, planLabels),
     yAxis: valueAxis(t, fmt),
     series: [{ type: 'bar', barMaxWidth: 40, label: { show: true, position: 'top', color: t.text2, formatter: (p: unknown) => fmt(Number((p as { value: number }).value)) },
-      data: vals.map((v) => (signed ? barItem(t, v) : { value: v, itemStyle: { color: t.series[0], borderRadius: [4, 4, 0, 0] } })) }],
+      data: vals.map((v) => (signed ? barItem(t, v) : { value: v, itemStyle: { color: t.series[0], borderRadius: 0 } })) }],
   })
 
   return {

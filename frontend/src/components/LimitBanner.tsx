@@ -1,3 +1,4 @@
+import { plainStatus } from './ui'
 import { fmtDate, money, pct } from '../format'
 import type { AccountLimits, LimitsStatus } from '../types'
 
@@ -37,7 +38,7 @@ export default function LimitBanner({ data }: { data: LimitsStatus }) {
           <div style={{ minWidth: 240 }}>
             <div className="small muted">{data.accounts.length > 1 ? a.account.name : 'Статус торговли'} · на {fmtDate(a.date)}</div>
             <div className="title" style={{ color: a.status === 'stop' ? 'var(--neg)' : a.status === 'near' ? 'var(--warn)' : 'var(--pos)' }}>
-              {a.message}
+              {plainStatus(a.message)}
             </div>
             {a.blocked_until && (
               <div className="small" style={{ marginTop: 4 }}>

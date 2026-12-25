@@ -8,7 +8,7 @@ import { api, ApiError, downloadUrl } from '../api'
 import InstrumentPicker from '../components/InstrumentPicker'
 import Lightbox from '../components/Lightbox'
 import MediaGallery, { uploadPending, type PendingItem } from '../components/MediaGallery'
-import { Loading, Modal, MultiSelect, TagInput } from '../components/ui'
+import { Loading, Modal, MultiSelect, TagInput, plainStatus } from '../components/ui'
 import RichEditor from '../components/RichEditor'
 import { DIRECTION_RU, FX_SOURCE_RU, fmtDate, fmtDuration, money, num, pct, rMult, STATUS_RU, toLocalInput } from '../format'
 import { useLive } from '../live'
@@ -325,13 +325,13 @@ export default function TradeForm() {
       {blocked && check.data && (
         <div className="limit-banner stop" style={{ marginBottom: 16 }}>
           <div>
-            <div className="title neg">⛔ Ввод сделки заблокирован</div>
-            <div>{check.data.message}</div>
+            <div className="title neg">Ввод сделки заблокирован</div>
+            <div>{plainStatus(check.data.message)}</div>
             <div className="small muted" style={{ marginTop: 4 }}>Сделки задним числом в прошедшие периоды вносить можно — они будут помечены как нарушение.</div>
           </div>
         </div>
       )}
-      {!blocked && check.data?.violation && <div className="warn-box" style={{ marginBottom: 16 }}>⚠ {check.data.message}</div>}
+      {!blocked && check.data?.violation && <div className="warn-box" style={{ marginBottom: 16 }}>{plainStatus(check.data.message)}</div>}
       {errors.length > 0 && <div className="err-box" style={{ marginBottom: 16 }}>{errors.map((e) => <div key={e}>{e}</div>)}</div>}
 
       <div className="split">
@@ -634,8 +634,8 @@ export default function TradeForm() {
                   <span>Результат дня</span><span className={c.day_ret >= 0 ? 'pos' : 'neg'}>{pct(c.day_ret, 2, true)}</span>
                   <span>Результат недели</span><span className={c.week_ret >= 0 ? 'pos' : 'neg'}>{pct(c.week_ret, 2, true)}</span>
                   <span>Результат квартала</span><span className={c.quarter_ret >= 0 ? 'pos' : 'neg'}>{pct(c.quarter_ret, 2, true)}</span>
-                  <span>Лимиты после сделки</span><span>{c.limits_after.length ? <span className="neg">⛔ {c.limits_after.map((k) => ({ day: 'день', week: 'неделя', quarter: 'квартал' })[k]).join(', ')}</span> : '✅ OK'}</span>
-                  <span>При превышенном лимите</span><span>{c.violation ? <span className="neg">⛔ Да</span> : 'Нет'}</span>
+                  <span>Лимиты после сделки</span><span>{c.limits_after.length ? <span className="neg">{c.limits_after.map((k) => ({ day: 'день', week: 'неделя', quarter: 'квартал' })[k]).join(', ')}</span> : 'OK'}</span>
+                  <span>При превышенном лимите</span><span>{c.violation ? <span className="neg">Да</span> : 'Нет'}</span>
                 </div>
               </>
             )}

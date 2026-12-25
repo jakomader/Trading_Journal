@@ -62,7 +62,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [accountId, setAccountIdState] = useState<number | null>(() => load('tj.account', null))
   const [currency, setCurrencyState] = useState<Currency | null>(() => load('tj.currency', null))
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
-  const [theme, setThemeState] = useState<string>(() => themeById(document.documentElement.dataset.theme || 'dark').id)
+  const [theme, setThemeState] = useState<string>(() => themeById(document.documentElement.dataset.theme || 'light').id)
 
   const setAccountId = useCallback((id: number | null) => {
     setAccountIdState(id)

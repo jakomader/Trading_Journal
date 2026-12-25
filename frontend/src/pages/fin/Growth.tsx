@@ -168,7 +168,7 @@ function PctChart({ c }: { c: Change }) {
     xAxis: { type: 'category' as const, data: ms.map((m) => dayjs(m.start).format('MMM YY')), ...axisStyle(t), splitLine: { show: false } },
     yAxis: { type: 'value' as const, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => `${num(v * 100, 0)}%` } },
     series: [{ type: 'bar' as const, barMaxWidth: 28, data: ms.map((m) => ({ value: m.pct,
-      itemStyle: { color: (m.pct ?? 0) >= 0 ? t.pos : t.neg, borderRadius: (m.pct ?? 0) >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })),
+      itemStyle: { color: (m.pct ?? 0) >= 0 ? t.pos : t.neg, borderRadius: 0 } })),
       markLine: { silent: true, symbol: 'none', label: { color: t.muted, fontSize: 10, formatter: 'в среднем' },
         data: [{ yAxis: c.avg_pct }], lineStyle: { color: t.text2, type: 'dashed' as const } } }],
   }) as unknown as EChartsOption, [ms, c.avg_pct, t])
@@ -195,13 +195,12 @@ function PeakChart({ c }: { c: Change }) {
           const dd = peaks[i] > 0 ? c.series[i].capital / peaks[i] - 1 : 0
           return `${fmtDate(c.series[i].date)}<br/>капитал <b>${rub(c.series[i].capital)}</b><br/>пик ${rub(peaks[i])}${dd < 0 ? ` · ${pct(dd, 1)}` : ''}`
         } },
-      xAxis: { type: 'category' as const, data: c.series.map((p) => dayjs(p.date).format('DD.MM.YY')), ...axisStyle(t), splitLine: { show: false },
+      xAxis: { type: 'category' as const, data: c.series.map((p) => dayjs(p.date).format('DD.MM.YY')), ...axisStyle(t),
         axisLabel: { color: t.muted, fontSize: 10, hideOverlap: true } },
       yAxis: { type: 'value' as const, scale: true, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: short } },
       series: [
         { name: 'Пик', type: 'line' as const, step: 'end' as const, data: peaks.map(Math.round), showSymbol: false, lineStyle: { color: t.text2, width: 1, type: 'dashed' as const } },
-        { name: 'Капитал', type: 'line' as const, data: c.series.map((p) => Math.round(p.capital)), showSymbol: false, lineStyle: { color: t.accent, width: 2 },
-          areaStyle: { color: { type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: t.accent + '33' }, { offset: 1, color: t.accent + '00' }] } } },
+        { name: 'Капитал', type: 'line' as const, data: c.series.map((p) => Math.round(p.capital)), showSymbol: false, lineStyle: { color: t.accent, width: 2 }, },
       ],
     } as unknown as EChartsOption
   }, [c, t])
@@ -347,7 +346,7 @@ export default function Growth() {
             foot={`худшая ${c.drawdown.max < 0 ? `${pct(c.drawdown.max, 1)}${c.drawdown.at ? ` (${fmtDate(c.drawdown.at)})` : ''}` : 'не было'} · пик ${rub(c.drawdown.peak)}`} />
         </div>
 
-        <div className="grid grid-2" style={{ alignItems: 'start' }}>
+        <div className="grid grid-2">
           <div className="card">
             <div className="card-head"><h3>{m.label}: доход</h3><span className="hint">цель {rub(g.goal)}</span></div>
             <div className="row" style={{ alignItems: 'baseline', gap: 10 }}>
@@ -459,14 +458,14 @@ export default function Growth() {
       {banner && (() => {
         if (banner === 'preview') return (
           <div className="celebrate" role="status" onClick={() => setBanner(null)}>
-            <div className="celebrate-big">🎉 Цель месяца выполнена!</div>
+            <div className="celebrate-big">Цель месяца выполнена!</div>
             <div>Так будет, когда сделки закроют план месяца</div>
           </div>
         )
         const r = g.plan.rows.find((x) => x.start === banner)
         return r ? (
           <div className="celebrate" role="status" onClick={() => setBanner(null)}>
-            <div className="celebrate-big">🎉 Цель месяца выполнена!</div>
+            <div className="celebrate-big">Цель месяца выполнена!</div>
             <div>{r.label}: сделки дали <b>{rub(r.fact_rub, true)}</b> при плане {rub(r.plan_rub)}
               {r.fact_pct != null ? ` — ${pct(r.fact_pct, 2, true)} портфеля` : ''}</div>
           </div>

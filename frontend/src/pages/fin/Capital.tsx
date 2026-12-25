@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { Play, Plus } from 'lucide-react'
+import { Play } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api'
 import { axisStyle, baseOption, ChartCard, EChart, useChartTokens } from '../../charts/EChart'
 import GoalPath from '../../components/fin/GoalPath'
-import OperationModal from '../../components/fin/OperationModal'
 import { Empty, Loading, Stat } from '../../components/ui'
 import { PERIOD_RU, useRefreshFin, WALLET_KIND_RU } from '../../finStore'
 import type { CapitalItem, CapitalPoint, Overview, PeriodKind, PeriodRow } from '../../finTypes'
@@ -71,10 +70,9 @@ function CapitalChart() {
   const option = useMemo(() => ({
     ...baseOption(t),
     tooltip: { ...baseOption(t).tooltip, trigger: 'axis' as const, valueFormatter: (v: unknown) => money(Number(v)) },
-    xAxis: { type: 'category' as const, data: data.map((p) => p.label), ...axisStyle(t), splitLine: { show: false } },
+    xAxis: { type: 'category' as const, data: data.map((p) => p.label), ...axisStyle(t) },
     yAxis: { type: 'value' as const, scale: true, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: compactRub } },
-    series: [{ type: 'line' as const, name: 'Капитал', data: data.map((p) => Math.round(p.capital)), showSymbol: false, lineStyle: { width: 2, color: t.accent },
-      areaStyle: { color: { type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: t.accent + '40' }, { offset: 1, color: t.accent + '00' }] } } }],
+    series: [{ type: 'line' as const, name: 'Капитал', data: data.map((p) => Math.round(p.capital)), showSymbol: false, lineStyle: { width: 2, color: t.accent }, }],
   }), [data, t])
   return (
     <ChartCard title="Капитал во времени" hint="на конец периода, с учётом трейдинга"
@@ -94,9 +92,9 @@ function MonthsChart({ months }: { months: PeriodRow[] }) {
     xAxis: { type: 'category' as const, data: months.map((m) => m.label.replace(/ \d{4}$/, (y) => ` ’${y.slice(3)}`)), ...axisStyle(t), splitLine: { show: false } },
     yAxis: { type: 'value' as const, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: compactRub } },
     series: [
-      { type: 'bar' as const, name: 'Доходы', data: months.map((m) => Math.round(m.income_total)), itemStyle: { color: t.series[0], borderRadius: [4, 4, 0, 0] }, barGap: '10%' },
-      { type: 'bar' as const, name: 'Расходы', data: months.map((m) => Math.round(m.expense_total)), itemStyle: { color: t.series[1], borderRadius: [4, 4, 0, 0] } },
-      { type: 'bar' as const, name: 'Трейдинг', data: months.map((m) => Math.round(m.trading)), itemStyle: { color: t.series[2], borderRadius: [4, 4, 0, 0] } },
+      { type: 'bar' as const, name: 'Доходы', data: months.map((m) => Math.round(m.income_total)), itemStyle: { color: t.series[0], borderRadius: 0 }, barGap: '10%' },
+      { type: 'bar' as const, name: 'Расходы', data: months.map((m) => Math.round(m.expense_total)), itemStyle: { color: t.series[1], borderRadius: 0 } },
+      { type: 'bar' as const, name: 'Трейдинг', data: months.map((m) => Math.round(m.trading)), itemStyle: { color: t.series[2], borderRadius: 0 } },
     ],
   }), [months, t])
   return (
@@ -184,7 +182,6 @@ function UpcomingCard({ items }: { items: Overview['upcoming'] }) {
 
 export default function Capital() {
   const q = useQuery({ queryKey: ['fin', 'overview'], queryFn: () => api.get<Overview>('/api/fin/overview') })
-  const [adding, setAdding] = useState(false)
   const nav = useNavigate()
   const o = q.data
   if (!o) return <Loading />
@@ -195,10 +192,6 @@ export default function Capital() {
       <div className="page-head">
         <h1>Капитал</h1>
         <span className="sub">кошельки, торговые счета и инвестиции · в рублях по курсу ЦБ</span>
-        <div className="actions">
-          <button className="btn" onClick={() => nav('/fin/wallets')}>Кошельки</button>
-          <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={15} /> Операция</button>
-        </div>
       </div>
       {empty ? (
         <Empty>
@@ -258,7 +251,6 @@ export default function Capital() {
           </div>
         </div>
       )}
-      {adding && <OperationModal onClose={() => setAdding(false)} />}
     </>
   )
 }

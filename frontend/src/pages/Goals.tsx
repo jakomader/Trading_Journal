@@ -41,7 +41,7 @@ export default function GoalsPage() {
     return {
       ...base,
       tooltip: { ...base.tooltip, trigger: 'axis' as const, valueFormatter: (v: unknown) => money(Number(v), ccy) },
-      xAxis: { type: 'category' as const, data: g.weeks.map((w) => fmtShort(w.start)), ...axisStyle(t), splitLine: { show: false } },
+      xAxis: { type: 'category' as const, data: g.weeks.map((w) => fmtShort(w.start)), ...axisStyle(t) },
       yAxis: { type: 'value' as const, scale: true, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => `${Math.round(v / 1000)}k` } },
       series: [
         { type: 'line' as const, name: 'Факт', showSymbol: false, lineStyle: { width: 2, color: t.series[0] }, data: g.weeks.map((w) => w.end_balance) },
@@ -63,7 +63,7 @@ export default function GoalsPage() {
         <div className="card">
           <div className="card-head"><h3>Годовая цель — {g.year.year}</h3><span className={`badge ${goalCls(g.year.status)}`} style={{ marginLeft: 'auto' }}>{GOAL_RU[g.year.status]}</span></div>
           <div className="row" style={{ alignItems: 'baseline', gap: 12 }}>
-            <div style={{ fontSize: 30, fontWeight: 800 }} className={g.year.return >= 0 ? 'pos' : 'neg'}>{pct(g.year.return, 2, true)}</div>
+            <div style={{ font: '700 44px/1.1 var(--display)' }} className={g.year.return >= 0 ? 'pos' : 'neg'}>{pct(g.year.return, 2, true)}</div>
             <div className="muted">из {pct(g.goal_year, 0)} цели</div>
           </div>
           <div className="progress" style={{ margin: '12px 0' }}><span style={{ width: `${Math.max(0, Math.min(1, g.year.progress_return)) * 100}%` }} /></div>
@@ -80,7 +80,7 @@ export default function GoalsPage() {
         <div className="card">
           <div className="card-head"><h3>Недельная цель — {g.week.label}</h3><span className={`badge ${goalCls(g.week.status)}`} style={{ marginLeft: 'auto' }}>{GOAL_RU[g.week.status]}</span></div>
           <div className="row" style={{ alignItems: 'baseline', gap: 12 }}>
-            <div style={{ fontSize: 30, fontWeight: 800 }} className={g.week.return >= 0 ? 'pos' : 'neg'}>{pct(g.week.return, 2, true)}</div>
+            <div style={{ font: '700 44px/1.1 var(--display)' }} className={g.week.return >= 0 ? 'pos' : 'neg'}>{pct(g.week.return, 2, true)}</div>
             <div className="muted">из {pct(g.goal_week, 1)} цели · {g.week.trades} сделок</div>
           </div>
           <div className="progress" style={{ margin: '12px 0' }}><span style={{ width: `${Math.max(0, Math.min(1, g.week.progress_return)) * 100}%` }} /></div>

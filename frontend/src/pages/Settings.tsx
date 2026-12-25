@@ -88,7 +88,7 @@ function DictEditor({ path, title, withColor, withDescription, withRules, withKi
           <div key={x.id} className="row" style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
             {editing?.id === x.id ? (
               <>
-                {withColor && <input type="color" value={editing.color ?? '#3987e5'} onChange={(e) => setEditing({ ...editing, color: e.target.value })} style={{ width: 40, padding: 2 }} />}
+                {withColor && <input type="color" value={editing.color ?? '#2340b8'} onChange={(e) => setEditing({ ...editing, color: e.target.value })} style={{ width: 40, padding: 2 }} />}
                 <div className="stack grow" style={{ gap: 6 }}>
                   <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
                   {withDescription && <input value={editing.description ?? ''} placeholder="Описание" onChange={(e) => setEditing({ ...editing, description: e.target.value })} />}

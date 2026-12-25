@@ -1,3 +1,4 @@
+import { Mark } from './Mark'
 import { useQuery } from '@tanstack/react-query'
 import { toBlob, toPng } from 'html-to-image'
 import { Copy, Download } from 'lucide-react'
@@ -90,14 +91,14 @@ export default function TradeCardModal({ trade, onClose }: { trade: Trade; onClo
 
   const value = metricValue(trade, metric)
   const up = (value ?? 0) >= 0
-  const color = up ? '#3ccf6e' : '#f0605d'
+  const color = up ? '#176b3a' : '#c1271a'
   const ccy = trade.currency
   const METRICS: Metric[] = ['position', 'deposit', 'r']
   const available = METRICS.filter((m) => metricValue(trade, m) !== null)
 
   const render = async (kind: 'png' | 'blob') => {
     if (!ref.current) return null
-    const opts = { pixelRatio: 2, cacheBust: true, backgroundColor: '#000' }
+    const opts = { pixelRatio: 2, cacheBust: true, backgroundColor: '#f2f6ee' }
     return kind === 'png' ? toPng(ref.current, opts) : toBlob(ref.current, opts)
   }
   const download = async () => {
@@ -130,7 +131,7 @@ export default function TradeCardModal({ trade, onClose }: { trade: Trade; onClo
       <div className="row" style={{ alignItems: 'flex-start', gap: 24, flexWrap: 'wrap' }}>
         <div ref={ref} className="share-card">
           <div className="sc-top">
-            <div className="sc-brand"><span className="sc-logo">TJ</span> Торговый журнал</div>
+            <div className="sc-brand"><Mark size={26} ink="#17221c" paper="#f2f6ee" pen="#c1271a" /> Торговый журнал</div>
             {showAccount && trade.account && <span className="sc-chip">{trade.account.name}</span>}
           </div>
           <div className="sc-date">Сделка {fmtDateTime(trade.entry_at)}{trade.duration_min ? ` · ${fmtDuration(trade.duration_min)}` : ''}</div>
@@ -142,26 +143,19 @@ export default function TradeCardModal({ trade, onClose }: { trade: Trade; onClo
                 {trade.instrument?.exchange && <span className="sc-exch">{trade.instrument.exchange}</span>}
               </div>
               <div className="sc-dir">
-                <span style={{ color: trade.direction === 'long' ? '#3ccf6e' : '#f0605d' }}>{trade.direction === 'long' ? 'Лонг' : 'Шорт'}</span>
+                <span style={{ color: trade.direction === 'long' ? '#176b3a' : '#c1271a' }}>{trade.direction === 'long' ? 'Лонг' : 'Шорт'}</span>
                 {trade.leverage && trade.leverage !== 1 ? <><span className="sc-sep" /> <span>{num(trade.leverage)}X</span></> : null}
                 {trade.status !== 'closed' && <><span className="sc-sep" /> <span>{trade.status === 'open' ? 'открыта' : 'пропущена'}</span></>}
               </div>
               <div className="sc-big" style={{ color }}>{bigText(value, metric)}</div>
-              <div className="sc-metric">{metricLabel(metric, trade).toUpperCase()}</div>
+              <div className="sc-metric">{metricLabel(metric, trade)}</div>
             </div>
             {showCurve && curve && (
               <svg className="sc-curve" viewBox="0 0 230 170" width="230" height="170" aria-hidden>
-                <defs>
-                  <linearGradient id="scg" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#c9d6ff" stopOpacity="0.28" />
-                    <stop offset="100%" stopColor="#c9d6ff" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <path d={curve.area} fill="url(#scg)" />
-                <path d={curve.line} fill="none" stroke="#dfe6ff" strokeWidth="2.5" strokeLinecap="round" />
+                <path d={curve.line} fill="none" stroke="#2340b8" strokeWidth="2" strokeLinejoin="round" />
                 <circle cx={curve.last[0]} cy={curve.last[1]} r="4" fill={color} />
                 <g transform={`translate(${curve.last[0] - 12}, ${Math.max(curve.last[1] - 38, 0)})`}>
-                  <rect width="24" height="26" rx="6" fill={color} />
+                  <rect width="24" height="26" fill={color} />
                   <text x="12" y="18" textAnchor="middle" fontSize="13" fontWeight="800" fill="#fff">{trade.direction === 'long' ? 'B' : 'S'}</text>
                 </g>
               </svg>

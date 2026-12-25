@@ -394,7 +394,7 @@ function Today({ onEdit }: { onEdit: (h: Habit | 'new') => void }) {
         <div className="card-head"><h3>Задачи на сегодня</h3><span className="hint">и просроченные</span></div>
         <TaskAdd lists={tq.data.lists} due={t0} />
         {tasks.map((t) => <TaskRow key={t.id} t={t} onOpen={() => setOpen(t)} />)}
-        {!tasks.length && <div className="muted small" style={{ padding: '10px 4px' }}>{doneToday.length ? 'Всё на сегодня сделано 👍' : 'Задач на сегодня нет.'}</div>}
+        {!tasks.length && <div className="muted small" style={{ padding: '10px 4px' }}>{doneToday.length ? 'Всё на сегодня сделано' : 'Задач на сегодня нет.'}</div>}
         {doneToday.length > 0 && <div className="task-group"><div className="task-group-h">Сделано сегодня <span className="muted">{doneToday.length}</span></div>
           {doneToday.map((t) => <TaskRow key={t.id} t={t} onOpen={() => setOpen(t)} />)}</div>}
       </div>

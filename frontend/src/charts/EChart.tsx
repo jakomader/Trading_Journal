@@ -48,13 +48,13 @@ export function useChartTokens(): ChartTokens {
 export function baseOption(t: ChartTokens): echarts.EChartsOption {
   return {
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: "'Nunito Sans Variable', system-ui, sans-serif", color: t.text2 },
+    textStyle: { fontFamily: "'Sofia Sans Variable', system-ui, sans-serif", color: t.text2 },
     grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
     tooltip: {
       backgroundColor: t.surface2,
       borderColor: t.grid,
-      textStyle: { color: t.text, fontSize: 12 },
-      extraCssText: 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);',
+      textStyle: { color: t.text, fontSize: 13 },
+      extraCssText: 'border-radius:2px;box-shadow:none;',
     },
     animationDuration: 300,
   }
@@ -64,8 +64,8 @@ export function axisStyle(t: ChartTokens) {
   return {
     axisLine: { lineStyle: { color: t.axis } },
     axisTick: { show: false },
-    axisLabel: { color: t.muted, fontSize: 11 },
-    splitLine: { lineStyle: { color: t.grid, type: 'solid' as const } },
+    axisLabel: { color: t.muted, fontSize: 12 },
+    splitLine: { show: true, lineStyle: { color: t.grid, type: 'solid' as const } },
   }
 }
 

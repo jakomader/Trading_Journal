@@ -101,7 +101,6 @@ function OnAccount({ trade }: { trade: Trade }) {
       yAxis: { type: 'value' as const, scale: true, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 10, formatter: (v: number) => num(v / 1000, 0) + 'k' } },
       series: [{
         type: 'line' as const, data, showSymbol: false, lineStyle: { width: 2, color: t.accent },
-        areaStyle: { color: { type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: t.accent + '33' }, { offset: 1, color: t.accent + '00' }] } },
         markLine: i < 0 ? undefined : { silent: true, symbol: 'none', label: { color: t.muted, fontSize: 10 },
           data: !trade.exit_at || dayjs(trade.exit_at).diff(trade.entry_at, 'day') < Math.max(2, dayjs(eq[eq.length - 1].at).diff(eq[0].at, 'day') / 40)
             ? [{ xAxis: trade.entry_at, label: { formatter: trade.exit_at ? 'сделка' : 'вход' }, lineStyle: { color: t.text2, type: 'dashed' as const } }]

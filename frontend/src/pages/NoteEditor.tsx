@@ -241,7 +241,7 @@ export default function NoteEditor() {
       <div className="page-head">
         <button className="icon-btn" onClick={() => nav('/notes')} aria-label="К заметкам"><ArrowLeft size={16} /></button>
         <input value={title} onChange={(e) => { setTitle(e.target.value); setTitleTouched(true) }}
-          style={{ fontSize: 20, fontWeight: 800, maxWidth: 560, background: 'transparent', border: '1px solid transparent' }} aria-label="Заголовок" />
+          style={{ font: '700 28px/1.1 var(--display)', maxWidth: 560, background: 'transparent', border: '1px solid transparent' }} aria-label="Заголовок" />
         <div className="actions">
           {noteId !== null && <button className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Удалить</button>}
           {noteId !== null && isPlan && (

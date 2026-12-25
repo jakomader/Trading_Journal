@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  BookOpen, BriefcaseBusiness, Building2, CalendarRange, ChartCandlestick, ChartLine, ChartPie, FileChartColumn, FileSpreadsheet, FlaskConical, Goal, TrendingUp, Landmark, LayoutDashboard, List, ListChecks, NotebookPen, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Wallet, WalletCards,
+  BookOpen, BriefcaseBusiness, Building2, CalendarRange, ChartCandlestick, ChartNoAxesColumn, ChartLine, ChartPie, FileChartColumn, FileSpreadsheet, FlaskConical, Goal, TrendingUp, Landmark, LayoutDashboard, List, ListChecks, NotebookPen, Palette, Plus, Receipt, Repeat, Search, Settings, ShieldAlert, SlidersHorizontal, Wallet, WalletCards,
   Gem,
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import OperationModal from './fin/OperationModal'
+import { Mark } from './Mark'
+import { plainStatus } from './ui'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAccounts, useApp, useCurrentAccount } from '../store'
@@ -13,41 +15,52 @@ import type { Currency, LimitsStatus } from '../types'
 
 type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean }
 
-const NAV: { caption: string; items: NavItem[] }[] = [
-  { caption: '', items: [{ to: '/', label: 'Капитал', icon: <Landmark size={20} />, end: true }] },
-  {
-    caption: 'Деньги',
-    items: [
-      { to: '/fin/operations', label: 'Операции', icon: <Receipt size={20} /> },
-      { to: '/fin/wallets', label: 'Кошельки', icon: <WalletCards size={20} /> },
-      { to: '/fin/budgets', label: 'Бюджеты', icon: <ChartPie size={20} /> },
-      { to: '/fin/recurring', label: 'Регулярные платежи', icon: <Repeat size={20} /> },
-      { to: '/fin/growth', label: 'Доход и капитал', icon: <TrendingUp size={20} /> },
-      { to: '/fin/investments', label: 'Инвестиции', icon: <BriefcaseBusiness size={20} /> },
-      { to: '/fin/periods', label: 'Периоды и цели', icon: <CalendarRange size={20} /> },
-      { to: '/fin/floors', label: 'Три этажа денег', icon: <Building2 size={20} /> },
-      { to: '/fin/wishes', label: 'Цели-покупки', icon: <Gem size={20} /> },
-      { to: '/planner', label: 'Привычки и задачи', icon: <ListChecks size={20} /> },
-    ],
-  },
-  {
-    caption: 'Трейд',
-    items: [
-      { to: '/trading', label: 'Дашборд трейдинга', icon: <LayoutDashboard size={20} /> },
-      { to: '/trades', label: 'Журнал сделок', icon: <List size={20} /> },
-      { to: '/stats', label: 'Статистика по периодам', icon: <ChartCandlestick size={20} /> },
-      { to: '/charts', label: 'Графики', icon: <ChartLine size={20} /> },
-      { to: '/limits', label: 'Лимиты', icon: <ShieldAlert size={20} /> },
-      { to: '/goals', label: 'Цели трейдинга', icon: <Goal size={20} /> },
-      { to: '/reports', label: 'Отчёты', icon: <FileChartColumn size={20} /> },
-      { to: '/cards', label: 'Карточки дня и недели', icon: <NotebookPen size={20} /> },
-      { to: '/notes', label: 'Заметки и разборы', icon: <BookOpen size={20} /> },
-      { to: '/backtests', label: 'Бэктесты', icon: <FlaskConical size={20} /> },
-      { to: '/search', label: 'Поиск по журналу', icon: <Search size={20} /> },
-      { to: '/portfolio', label: 'Торговые счета', icon: <Wallet size={20} /> },
-    ],
-  },
-  { caption: '', items: [{ to: '/import', label: 'Импорт / экспорт', icon: <FileSpreadsheet size={20} /> }] },
+type Section = 'money' | 'trade'
+
+/** Два раздела меню: на экране пункты только одного, общие пункты — под ними. */
+const NAV: Record<Section, { caption: string; items: NavItem[] }[]> = {
+  money: [
+      { caption: '', items: [
+        { to: '/', label: 'Капитал', icon: <Landmark size={20} />, end: true },
+        { to: '/fin/growth', label: 'Доход и капитал', icon: <TrendingUp size={20} /> },
+        { to: '/fin/floors', label: 'Три этажа денег', icon: <Building2 size={20} /> },
+      ] },
+      { caption: 'Учёт', items: [
+        { to: '/fin/operations', label: 'Операции', icon: <Receipt size={20} /> },
+        { to: '/fin/wallets', label: 'Кошельки', icon: <WalletCards size={20} /> },
+        { to: '/fin/budgets', label: 'Бюджеты', icon: <ChartPie size={20} /> },
+        { to: '/fin/recurring', label: 'Регулярные платежи', icon: <Repeat size={20} /> },
+        { to: '/fin/investments', label: 'Инвестиции', icon: <BriefcaseBusiness size={20} /> },
+      ] },
+      { caption: 'Цели', items: [
+        { to: '/fin/periods', label: 'Периоды и цели', icon: <CalendarRange size={20} /> },
+        { to: '/fin/wishes', label: 'Цели-покупки', icon: <Gem size={20} /> },
+      ] },
+  ],
+  trade: [
+      { caption: '', items: [
+        { to: '/trading', label: 'Дашборд', icon: <LayoutDashboard size={20} /> },
+        { to: '/trades', label: 'Журнал сделок', icon: <List size={20} /> },
+        { to: '/limits', label: 'Лимиты', icon: <ShieldAlert size={20} /> },
+        { to: '/portfolio', label: 'Торговые счета', icon: <Wallet size={20} /> },
+      ] },
+      { caption: 'Анализ', items: [
+        { to: '/stats', label: 'Статистика', icon: <ChartNoAxesColumn size={20} /> },
+        { to: '/charts', label: 'Графики', icon: <ChartLine size={20} /> },
+        { to: '/reports', label: 'Отчёты', icon: <FileChartColumn size={20} /> },
+        { to: '/backtests', label: 'Бэктесты', icon: <FlaskConical size={20} /> },
+      ] },
+      { caption: 'План и разбор', items: [
+        { to: '/goals', label: 'Цели трейдинга', icon: <Goal size={20} /> },
+        { to: '/cards', label: 'Карточки дня', icon: <NotebookPen size={20} /> },
+        { to: '/notes', label: 'Заметки и разборы', icon: <BookOpen size={20} /> },
+        { to: '/search', label: 'Поиск по журналу', icon: <Search size={20} /> },
+      ] },
+  ],
+}
+const COMMON: NavItem[] = [
+  { to: '/planner', label: 'Привычки и задачи', icon: <ListChecks size={20} /> },
+  { to: '/import', label: 'Импорт / экспорт', icon: <FileSpreadsheet size={20} /> },
 ]
 
 /** Раздел «Финансы» — главная «Капитал» и страницы /fin/*; остальное — трейдинг. */
@@ -70,7 +83,7 @@ function LimitPill() {
   if (!data || data.accounts.length === 0) return null
   return (
     <button className={`limit-pill ${data.status}`} onClick={() => nav('/limits')} title="Статус лимитов на сегодня" style={{ cursor: 'pointer' }}>
-      {data.message}
+      {plainStatus(data.message)}
     </button>
   )
 }
@@ -128,10 +141,10 @@ function ThemePicker() {
   }, [open])
   return (
     <div className="theme-picker" ref={ref}>
-      <button className={`nav-link ${open ? 'active' : ''}`} style={{ border: 0, background: open ? undefined : 'transparent', cursor: 'pointer' }}
+      <button className={`nav-link ${open ? 'active' : ''}`} style={{ borderWidth: '0 0 0 3px', background: open ? undefined : 'transparent', cursor: 'pointer' }}
         onClick={() => setOpen((o) => !o)} aria-label="Тема" aria-expanded={open}>
         <Palette size={19} />
-        {!open && <span className="tip">Тема</span>}
+        <span className="tip">Тема</span>
       </button>
       {open && (
         <div className="theme-pop" role="listbox" aria-label="Цветовая тема">
@@ -150,11 +163,25 @@ function ThemePicker() {
   )
 }
 
+function Item({ n }: { n: NavItem }) {
+  return (
+    <NavLink to={n.to} end={n.end} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label={n.label}>
+      {n.icon}
+      <span className="tip">{n.label}</span>
+    </NavLink>
+  )
+}
+
 export default function Layout() {
   const nav = useNavigate()
   const loc = useLocation()
   const [addOp, setAddOp] = useState(false)
-  const finance = isFinancePath(loc.pathname)
+  // Общие страницы (привычки, импорт, настройки) не переключают раздел — остаётся тот, откуда пришли
+  const common = [...COMMON.map((n) => n.to), '/settings'].some((x) => loc.pathname.startsWith(x))
+  const [lastSection, setLastSection] = useState<Section>(() => (isFinancePath(loc.pathname) || common ? 'money' : 'trade'))
+  const section: Section = common ? lastSection : isFinancePath(loc.pathname) ? 'money' : 'trade'
+  useEffect(() => setLastSection(section), [section])
+  const finance = section === 'money'
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -182,19 +209,21 @@ export default function Layout() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="logo">TJ</div>
+        <div className="logo"><Mark size={30} ink="var(--side-on)" paper="var(--side-bg)" /><span>Торговый журнал</span></div>
+        <div className="sections" role="tablist" aria-label="Раздел">
+          {([['money', 'Деньги', '/', <Landmark key="m" size={17} />], ['trade', 'Трейдинг', '/trading', <ChartCandlestick key="t" size={17} />]] as const).map(([k, label, to, icon]) => (
+            <button key={k} role="tab" aria-selected={section === k} className={section === k ? 'on' : ''} title={label} onClick={() => nav(to)}>{icon}<span>{label}</span></button>
+          ))}
+        </div>
         <div className="nav-scroll">
-          {NAV.map((g, gi) => (
-            <Fragment key={gi}>
-              {gi > 0 && <div className="nav-group" title={g.caption} />}
-              {g.items.map((n) => (
-                <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`} aria-label={n.label}>
-                  {n.icon}
-                  <span className="tip">{n.label}</span>
-                </NavLink>
-              ))}
+          {NAV[section].map((g) => (
+            <Fragment key={g.caption}>
+              {g.caption && <div className="nav-group">{g.caption}</div>}
+              {g.items.map((n) => <Item key={n.to} n={n} />)}
             </Fragment>
           ))}
+          <div className="nav-group">Общее</div>
+          {COMMON.map((n) => <Item key={n.to} n={n} />)}
         </div>
         <div className="spacer" />
         <ThemePicker />

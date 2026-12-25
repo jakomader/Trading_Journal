@@ -19,7 +19,7 @@ interface PortfolioResp {
 }
 
 const CCYS: Currency[] = ['RUB', 'USD', 'USDT']
-const COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
+const COLORS = ['#2340b8', '#cf4a1c', '#1f7a50', '#b27c08', '#962c62', '#147a88', '#6b55b3', '#8a4a35']
 const GRADES: Grade[] = ['A+', 'A', 'B+', 'B']
 // Брокеры и проп-фирмы из шаблонов счетов THE EDGE JOURNAL
 const BROKERS = ['FTMO', 'The5%ers', 'E8 Markets', 'Seacrest Funded', 'The Funded Trader', 'FundedNext', 'Funding Pips',
@@ -97,7 +97,7 @@ export function AccountModal({ account, onClose }: { account?: Account; onClose:
         <div className="field">
           <label>Цвет</label>
           <div className="row">{COLORS.map((c) => <button key={c} type="button" onClick={() => set({ color: c })} aria-label={c}
-            style={{ width: 22, height: 22, borderRadius: 6, background: c, border: d.color === c ? '2px solid var(--text)' : '2px solid transparent', cursor: 'pointer' }} />)}</div>
+            style={{ width: 22, height: 22, borderRadius: 2, background: c, border: d.color === c ? '2px solid var(--text)' : '2px solid transparent', cursor: 'pointer' }} />)}</div>
         </div>
         <div className="field">
           <label>Базовая валюта</label>

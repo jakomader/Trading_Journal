@@ -56,7 +56,7 @@ export default function Limits() {
           <div className="grid grid-2">
             <div className="card" style={{ padding: 0 }}>
               <div className="card-head" style={{ padding: '14px 16px 0' }}><h3>Периоды с превышением</h3></div>
-              {[...a.days, ...a.weeks, ...a.quarters].length === 0 ? <Empty>Нарушений нет 👍</Empty> : (
+              {[...a.days, ...a.weeks, ...a.quarters].length === 0 ? <Empty>Нарушений нет</Empty> : (
                 <table className="table">
                   <thead><tr><th>Тип</th><th>Период</th><th className="r">Сделок</th><th className="r">P&L</th><th className="r">Результат</th><th className="r">Лимит</th><th className="r">Нарушений</th></tr></thead>
                   <tbody>
@@ -77,7 +77,7 @@ export default function Limits() {
             </div>
             <div className="card" style={{ padding: 0 }}>
               <div className="card-head" style={{ padding: '14px 16px 0' }}><h3>Сделки при уже превышенном лимите</h3></div>
-              {a.violating_trades.length === 0 ? <Empty>Таких сделок нет 👍</Empty> : (
+              {a.violating_trades.length === 0 ? <Empty>Таких сделок нет</Empty> : (
                 <table className="table">
                   <thead><tr><th>Дата</th><th>Инструмент</th><th>Превышен</th><th className="r">P&L</th><th className="r">R</th></tr></thead>
                   <tbody>

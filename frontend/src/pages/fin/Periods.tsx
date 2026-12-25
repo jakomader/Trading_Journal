@@ -43,7 +43,7 @@ export default function Periods() {
     xAxis: { type: 'category' as const, data: chronological.map((r) => r.label), ...axisStyle(t), splitLine: { show: false } },
     yAxis: { type: 'value' as const, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => num(v / 1000, 0) + 'k' } },
     series: [
-      { type: 'bar' as const, name: 'Итог периода', data: chronological.map((r) => ({ value: Math.round(r.result), itemStyle: { color: r.result >= 0 ? t.series[0] : t.series[1], borderRadius: r.result >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) },
+      { type: 'bar' as const, name: 'Итог периода', data: chronological.map((r) => ({ value: Math.round(r.result), itemStyle: { color: r.result >= 0 ? t.series[0] : t.series[1], borderRadius: 0 } })) },
       { type: 'line' as const, name: 'Целевые сбережения', data: chronological.map((r) => r.goal), step: 'middle' as const, showSymbol: false, lineStyle: { width: 2, color: t.text2, type: 'dashed' as const } },
     ],
   }), [chronological, t])

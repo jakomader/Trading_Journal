@@ -23,7 +23,7 @@ export function TradeBars({ bars, height = 240, onPick }: { bars: RBar[]; height
         type: 'bar' as const, barMaxWidth: 14, barCategoryGap: '30%',
         data: bars.map((b) => ({ value: Math.abs(b.r) < 0.02 ? (b.r < 0 ? -0.03 : 0.03) : b.r,
           itemStyle: { color: b.outcome === 'win' ? t.pos : b.outcome === 'loss' ? t.neg : t.warn,
-            borderRadius: b.r >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3] } })),
+            borderRadius: 0 } })),
         markLine: { silent: true, symbol: 'none', label: { color: t.muted, fontSize: 10 },
           data: [{ yAxis: -1, lineStyle: { color: t.neg, type: 'dashed' as const, opacity: 0.7 }, label: { formatter: 'стоп' } },
             ...monthStarts.map((x) => ({ xAxis: x as number, lineStyle: { color: t.axis, type: 'solid' as const }, label: { show: false } }))] },

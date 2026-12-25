@@ -65,7 +65,7 @@ export default function RStats() {
     xAxis: { type: 'category' as const, data: d.weekday.map((w) => w.day), ...axisStyle(t), splitLine: { show: false } },
     yAxis: { type: 'value' as const, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => `${v}R` } },
     series: [{ type: 'bar' as const, barMaxWidth: 34, data: d.weekday.map((w) => ({ value: +w.ev.toFixed(3),
-      itemStyle: { color: w.ev >= 0 ? t.pos : t.neg, borderRadius: w.ev >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
+      itemStyle: { color: w.ev >= 0 ? t.pos : t.neg, borderRadius: 0 } })) }],
   }), [d, t])
   if (q.isLoading || !d) return <Loading />
   if (!d.headline.trades) return <Empty>Нет закрытых сделок по выбранным фильтрам.</Empty>

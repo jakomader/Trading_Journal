@@ -73,14 +73,11 @@ function Roof() {
   return (
     <svg className="tf-roof" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        <linearGradient id="roofFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" className="roof-top" /><stop offset="1" className="roof-bottom" />
-        </linearGradient>
         <clipPath id="roofClip"><polygon points="0,104 500,10 1000,104" /></clipPath>
       </defs>
       <rect x="760" y="22" width="34" height="60" rx="2" className="roof-chimney" />
       <rect x="752" y="16" width="50" height="10" rx="2" className="roof-chimney-cap" />
-      <polygon points="0,104 500,10 1000,104" fill="url(#roofFill)" />
+      <polygon points="0,104 500,10 1000,104" className="roof-fill" />
       <g clipPath="url(#roofClip)" className="roof-tiles">
         {Array.from({ length: 8 }, (_, i) => <line key={i} x1="0" x2="1000" y1={28 + i * 11} y2={28 + i * 11} />)}
       </g>

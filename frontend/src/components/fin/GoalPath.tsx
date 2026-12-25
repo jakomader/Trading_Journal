@@ -165,7 +165,7 @@ function PathSvg({ data, width }: { data: Milestones; width: number }) {
         <circle r={10} className="gp-pulse" />
         <circle r={8} className="gp-marker" />
         <g className="gp-here" transform={`translate(0 ${hereBelow ? 26 : -26})`}>
-          <rect x={-31} y={-10} width={62} height={20} rx={10} />
+          <rect x={-31} y={-10} width={62} height={20} />
           <text y={4} textAnchor="middle">вы здесь</text>
         </g>
         <title>{`Вы здесь: ${money(data.capital, 'RUB', { int: true })}`}</title>

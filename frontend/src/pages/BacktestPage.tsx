@@ -172,13 +172,12 @@ function Curve({ bt }: { bt: Bt }) {
           const tr = bt.trades.find((x) => x.id === p.id)
           return `#${i} · ${dayjs(p.at).format('DD.MM.YYYY HH:mm')}<br/>сделка <b>${rMult(tr?.net_r)}</b><br/>итог ${rMult(p.cum_r)}`
         } },
-      xAxis: { type: 'category' as const, data: [0, ...pts.map((_, i) => i + 1)], ...axisStyle(t), splitLine: { show: false },
+      xAxis: { type: 'category' as const, data: [0, ...pts.map((_, i) => i + 1)], ...axisStyle(t),
         axisLabel: { color: t.muted, fontSize: 10, hideOverlap: true } },
       yAxis: { type: 'value' as const, scale: true, ...axisStyle(t),
         axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => `${v}R` } },
       series: [{
         type: 'line' as const, data: [base, ...ys], showSymbol: false, lineStyle: { width: 2, color: t.accent },
-        areaStyle: { color: { type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: t.accent + '33' }, { offset: 1, color: t.accent + '00' }] } },
         markLine: { silent: true, symbol: 'none', label: { show: false }, data: [{ yAxis: base, lineStyle: { color: t.axis, type: 'dashed' as const } }] },
       }],
     } as unknown as EChartsOption

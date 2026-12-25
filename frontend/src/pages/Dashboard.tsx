@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import PnlCalendar from '../components/PnlCalendar'
-import { ExternalLink, Info } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
@@ -13,35 +12,15 @@ import { fmtDuration, money, num, pct, rMult } from '../format'
 import { useAccounts, useCurrentAccount, useScopeParams } from '../store'
 import type { Summary } from '../types'
 
-function Sparkline({ values }: { values: number[] }) {
-  const t = useChartTokens()
-  const option = useMemo(() => {
-    const up = values.length < 2 || values[values.length - 1] >= values[0]
-    const color = up ? t.accent : t.neg
-    return {
-      ...baseOption(t),
-      grid: { left: 0, right: 0, top: 4, bottom: 0 },
-      xAxis: { type: 'category' as const, show: false, data: values.map((_, i) => i) },
-      yAxis: { type: 'value' as const, show: false, scale: true },
-      tooltip: { show: false },
-      series: [{
-        type: 'line' as const, data: values, showSymbol: false, smooth: 0.3, lineStyle: { width: 2, color },
-        areaStyle: { color: { type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: color + '55' }, { offset: 1, color: color + '00' }] } },
-      }],
-    }
-  }, [values, t])
-  return <EChart option={option} height={70} ariaLabel="Динамика баланса" />
-}
 
 function EquityMini({ data, ccy }: { data: Summary; ccy: Summary['currency'] }) {
   const t = useChartTokens()
   const option = useMemo(() => ({
     ...baseOption(t),
     tooltip: { ...baseOption(t).tooltip, trigger: 'axis' as const, valueFormatter: (v: unknown) => money(Number(v), ccy) },
-    xAxis: { type: 'category' as const, data: data.sparkline.map((_, i) => i + 1), ...axisStyle(t), splitLine: { show: false } },
+    xAxis: { type: 'category' as const, data: data.sparkline.map((_, i) => i + 1), ...axisStyle(t) },
     yAxis: { type: 'value' as const, scale: true, ...axisStyle(t), axisLabel: { color: t.muted, fontSize: 11, formatter: (v: number) => num(v / 1000, 0) + 'k' } },
-    series: [{ type: 'line' as const, name: 'Баланс', data: data.sparkline, showSymbol: false, lineStyle: { width: 2, color: t.accent },
-      areaStyle: { color: { type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: t.accent + '40' }, { offset: 1, color: t.accent + '00' }] } } }],
+    series: [{ type: 'line' as const, name: 'Баланс', data: data.sparkline, showSymbol: false, lineStyle: { width: 2, color: t.accent }, }],
   }), [data, t, ccy])
   return <EChart option={option} height={240} ariaLabel="Кривая баланса" />
 }
@@ -171,7 +150,7 @@ export default function Dashboard() {
   )
 }
 
-export function SidePanel({ s }: { s: Summary }) {
+function SidePanel({ s }: { s: Summary }) {
   const ccy = s.currency
   const total = s.wins + s.losses + s.breakeven || 1
   const maxAbs = Math.max(Math.abs(s.avg_win), Math.abs(s.avg_loss)) || 1
@@ -179,20 +158,7 @@ export function SidePanel({ s }: { s: Summary }) {
   return (
     <div className="stack">
       <div className="card">
-        <div className="row">
-          <div>
-            <div className="small muted">Общий P&L</div>
-            <div style={{ fontSize: 22, fontWeight: 800 }} className={s.total_pnl >= 0 ? 'pos' : 'neg'}>{money(s.total_pnl, ccy, { sign: true })}</div>
-          </div>
-          <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-            <div className="small muted">Сделок</div>
-            <div style={{ fontSize: 22, fontWeight: 800 }}>{s.trades}</div>
-          </div>
-        </div>
-        <Sparkline values={s.sparkline} />
-      </div>
-      <div className="card">
-        <div className="small muted row">Средняя прибыль и убыток <Info size={13} /></div>
+        <div className="card-head"><h3>Средняя сделка</h3></div>
         <div className="stack" style={{ gap: 8, marginTop: 10 }}>
           <div>
             <div className="row small"><span className="badge badge-pos">+ {pct(s.avg_win_pct)}</span><span className="pos num" style={{ marginLeft: 'auto' }}>{money(s.avg_win, ccy)}</span></div>
@@ -205,12 +171,11 @@ export function SidePanel({ s }: { s: Summary }) {
         </div>
       </div>
       <div className="card">
-        <div className="small muted">Win rate</div>
-        <div style={{ fontSize: 26, fontWeight: 800 }}>{pct(s.win_rate)}</div>
+        <div className="card-head"><h3>Чем закончились сделки</h3></div>
         <div className="row" style={{ gap: 2, marginTop: 8, height: 8 }} role="img" aria-label="Доля прибыльных, убыточных и БУ">
-          <span style={{ flex: s.wins / total, background: 'var(--good)', height: '100%', borderRadius: '4px 0 0 4px' }} />
+          <span style={{ flex: s.wins / total, background: 'var(--good)', height: '100%', borderRadius: 2 }} />
           <span style={{ flex: s.breakeven / total, background: 'var(--warn)', height: '100%' }} />
-          <span style={{ flex: s.losses / total, background: 'var(--critical)', height: '100%', borderRadius: '0 4px 4px 0' }} />
+          <span style={{ flex: s.losses / total, background: 'var(--critical)', height: '100%', borderRadius: 2 }} />
         </div>
         <div className="legend" style={{ marginTop: 8 }}>
           <span><i className="dot" style={{ background: 'var(--good)' }} />Прибыль {s.wins}</span>
@@ -218,10 +183,10 @@ export function SidePanel({ s }: { s: Summary }) {
           <span><i className="dot" style={{ background: 'var(--warn)' }} />БУ {s.breakeven}</span>
         </div>
       </div>
-      <div>
-        <div className="row" style={{ marginBottom: 10 }}>
-          <h3>Обзор тегов</h3>
-          <Link to="/stats?tab=tag" className="small muted" style={{ marginLeft: 'auto' }}>Полный анализ <ExternalLink size={12} /></Link>
+      <div className="card">
+        <div className="card-head">
+          <h3>Теги</h3>
+          <Link to="/stats?tab=tag" className="small muted" style={{ marginLeft: 'auto' }}>Все →</Link>
         </div>
         {tags.length === 0 && <div className="muted small">Тегов пока нет</div>}
         {tags.map((t) => (

@@ -105,7 +105,7 @@ export default function DisciplineStats() {
           {ck.trades === 0 ? <Empty>Отмечайте правила в форме сделки — здесь появится сравнение «по плану» и «с нарушением».</Empty> : (
             <>
               <div className="row" style={{ alignItems: 'baseline', marginBottom: 10 }}>
-                <span style={{ fontSize: 28, fontWeight: 800 }} className="num">{pct(ck.discipline, 0)}</span>
+                <span style={{ font: '700 40px/1.1 var(--display)' }} className="num">{pct(ck.discipline, 0)}</span>
                 <span className="muted small">сделок — все правила соблюдены</span>
               </div>
               <Compare a={ck.followed} b={ck.violated} ccy={ccy} la="Все правила" lb="С нарушением" />
@@ -128,7 +128,7 @@ export default function DisciplineStats() {
           {mk.items.length === 0 ? <Empty>Пометьте теги как «ошибка» или «эмоция» в «Настройках» и ставьте их сделкам — здесь будет видно, сколько они стоят.</Empty> : (
             <>
               <div className="row" style={{ alignItems: 'baseline', marginBottom: 10 }}>
-                <span style={{ fontSize: 28, fontWeight: 800 }} className={`num ${mk.total_cost > 0 ? 'neg' : ''}`}>{money(-mk.total_cost, ccy, { int: true })}</span>
+                <span style={{ font: '700 40px/1.1 var(--display)' }} className={`num ${mk.total_cost > 0 ? 'neg' : ''}`}>{money(-mk.total_cost, ccy, { int: true })}</span>
                 <span className="muted small">недополучено из-за ошибок · {pct(mk.share, 0)} сделок с ошибками</span>
               </div>
               <table className="table compact">
