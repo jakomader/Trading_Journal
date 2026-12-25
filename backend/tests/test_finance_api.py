@@ -327,15 +327,15 @@ def test_import_finance_workbook_and_export(client):
     again = client.post("/api/fin/import/xlsx", files=files).json()
     assert again["added"] == 0 and again["duplicates"] == 1
     ws = client.get("/api/fin/wallets").json()
-    assert [(w["name"], w["balance"]) for w in ws] == [("Карта", 100000 - 4700)]
+    assert [(w["name"], w["balance"]) for w in ws] == [("Карта", 100000 - 2500)]
     meta = client.get("/api/fin/meta").json()
-    assert meta["goal_defaults"]["week"] == 4000 and meta["goal_defaults"]["quarter"] == 50000
+    assert meta["goal_defaults"]["week"] == 5000 and meta["goal_defaults"]["quarter"] == 60000
     weeks = {p["start"]: p for p in client.get("/api/fin/periods/week").json()["items"]}
     assert (
-        weeks["2025-09-01"]["goal"] == 15000 and weeks["2025-09-01"]["trading"] == 0
+        weeks["2025-09-01"]["goal"] == 10000 and weeks["2025-09-01"]["trading"] == 0
     )  # фьючерсов нет
     years = {p["start"]: p for p in client.get("/api/fin/periods/year").json()["items"]}
-    assert years["2025-01-01"]["start_capital"] == 100000 and years["2026-01-01"]["goal"] == 900000
+    assert years["2025-01-01"]["start_capital"] == 100000 and years["2026-01-01"]["goal"] == 260000
 
     x = client.get(
         "/api/fin/export/xlsx", params={"date_from": "2025-01-01", "date_to": "2026-09-30"}
@@ -349,14 +349,14 @@ def test_import_finance_workbook_and_export(client):
     ) and "Долги и кредиты" not in wb.sheetnames
     dash = wb["Дашборд"]
     assert dash["A2"].value.startswith("Отчёт о финансах с 01.01.2025 по 30.09.2026")
-    assert dash["B5"].value == 100000 and dash["B8"].value == 97500 and dash["B10"].value == 4700
+    assert dash["B5"].value == 100000 and dash["B8"].value == 97500 and dash["B10"].value == 2500
     ops = wb["Операции"]
     assert [c.value for c in ops[2]][3:10] == [
         "Расход",
         "Еда",
         "Продукты",
-        4700,
-        -4700,
+        2500,
+        -2500,
         100000,
         97500,
     ]

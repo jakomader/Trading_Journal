@@ -65,7 +65,7 @@ def test_week_sheet(excel, book):
     goals = {r[2].date(): r[11] for r in rows(excel, "Неделя")}
     table = {
         p["start"]: p
-        for p in fc.period_table(book, rub, "week", 4000, goals, until=date(2026, 10, 3))
+        for p in fc.period_table(book, rub, "week", 5000, goals, until=date(2026, 10, 3))
     }
     for r in rows(excel, "Неделя"):
         p = table[r[2].date()]
@@ -121,7 +121,7 @@ def test_dashboard(excel, book):
     assert s["savings_rate"] == approx(d["B13"].value)
     assert s["expense"]["Еда"] == approx(d["B23"].value)
     # «Текущий капитал» в книге берётся из последней строки листа «Неделя» и не видит операцию 2026 года;
-    # в приложении капитал считается по всем операциям: 100000 + 16 000 − 4 700
+    # в приложении капитал считается по всем операциям: 100 000 + 12 000 − 2 500
     assert s["capital"] == approx(109500)
 
 
