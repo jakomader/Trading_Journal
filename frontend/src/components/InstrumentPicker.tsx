@@ -18,8 +18,17 @@ const TYPES = [
 ]
 
 const TYPE_RU: Record<string, string> = {
-  stock: 'акция', crypto: 'крипто', spot: 'крипто', forex: 'форекс', futures: 'фьючерс', index: 'индекс', fund: 'фонд',
-  bond: 'облигация', cfd: 'CFD', dr: 'расписка', swap: 'своп',
+  stock: 'акция',
+  crypto: 'крипто',
+  spot: 'крипто',
+  forex: 'форекс',
+  futures: 'фьючерс',
+  index: 'индекс',
+  fund: 'фонд',
+  bond: 'облигация',
+  cfd: 'CFD',
+  dr: 'расписка',
+  swap: 'своп',
 }
 
 interface SearchResult {
@@ -28,17 +37,21 @@ interface SearchResult {
   error: string | null
 }
 
-function useDebounced<T>(v: T, ms: number): T {
-  const [d, setD] = useState(v)
+function useDebounced<T>(v: T, delay: number): T {
+  const [debounced, setDebounced] = useState(v)
   useEffect(() => {
-    const t = setTimeout(() => setD(v), ms)
-    return () => clearTimeout(t)
-  }, [v, ms])
-  return d
+    const timer = setTimeout(() => setDebounced(v), delay)
+    return () => clearTimeout(timer)
+  }, [v, delay])
+  return debounced
 }
 
 /** Комбобокс выбора инструмента: локальный справочник + поиск TradingView. */
-export default function InstrumentPicker({ value, onChange, autoFocus }: {
+export default function InstrumentPicker({
+  value,
+  onChange,
+  autoFocus,
+}: {
   value: Instrument | null
   onChange: (i: Instrument) => void
   autoFocus?: boolean
@@ -47,13 +60,14 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
   const [type, setType] = useState('')
-  const [hl, setHl] = useState(0)
+  const [highlighted, setHighlighted] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const q = useDebounced(text, 250)
+  const search = useDebounced(text, 250)
   const res = useQuery({
-    queryKey: ['instr-search', q, type],
-    queryFn: () => api.get<SearchResult>('/api/instruments/search', { q, type: type || undefined }),
+    queryKey: ['instr-search', search, type],
+    queryFn: () =>
+      api.get<SearchResult>('/api/instruments/search', { q: search, type: type || undefined }),
     enabled: open,
     staleTime: 60_000,
   })
@@ -61,26 +75,30 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
 
   useEffect(() => {
     if (!open) return
-    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
-    document.addEventListener('mousedown', h)
-    return () => document.removeEventListener('mousedown', h)
+    const handler = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
   }, [open])
-  useEffect(() => setHl(0), [q, type])
+  useEffect(() => setHighlighted(0), [search, type])
 
-  const toggleFav = async (i: Instrument) => {
-    if (!i.id) return
-    await api.post(`/api/instruments/${i.id}/favorite`)
+  const toggleFav = async (instrument: Instrument) => {
+    if (!instrument.id) return
+    await api.post(`/api/instruments/${instrument.id}/favorite`)
     res.refetch()
   }
 
-  const pick = async (i: Instrument) => {
+  const pick = async (instrument: Instrument) => {
     try {
-      const saved = i.id ? i : await api.post<Instrument>('/api/instruments', { ...i, source: 'tradingview' })
+      const saved = instrument.id
+        ? instrument
+        : await api.post<Instrument>('/api/instruments', { ...instrument, source: 'tradingview' })
       onChange(saved)
       setOpen(false)
       setText('')
-    } catch (e) {
-      toast('error', (e as Error).message)
+    } catch (err) {
+      toast('error', (err as Error).message)
     }
   }
 
@@ -97,9 +115,16 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
   return (
     <div className="combo" ref={ref}>
       {!open && value ? (
-        <button type="button" className="btn" style={{ width: '100%', height: 44, justifyContent: 'flex-start', textAlign: 'left' }}
-          onClick={() => { setOpen(true); setTimeout(() => inputRef.current?.focus(), 0) }}>
-          <InstrumentLabel i={value} />
+        <button
+          type="button"
+          className="btn"
+          style={{ width: '100%', height: 44, justifyContent: 'flex-start', textAlign: 'left' }}
+          onClick={() => {
+            setOpen(true)
+            setTimeout(() => inputRef.current?.focus(), 0)
+          }}
+        >
+          <InstrumentLabel instrument={value} />
         </button>
       ) : (
         <div className="input-suffix">
@@ -109,41 +134,99 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
             value={text}
             placeholder="Тикер или название: SBER, BTCUSDT, EURUSD…"
             onFocus={() => setOpen(true)}
-            onChange={(e) => { setText(e.target.value); setOpen(true) }}
+            onChange={(e) => {
+              setText(e.target.value)
+              setOpen(true)
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setHl((h) => Math.min(h + 1, items.length - 1)) }
-              if (e.key === 'ArrowUp') { e.preventDefault(); setHl((h) => Math.max(h - 1, 0)) }
-              if (e.key === 'Enter') { e.preventDefault(); if (items[hl]) pick(items[hl]); else createManual() }
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setHighlighted((h) => Math.min(h + 1, items.length - 1))
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setHighlighted((h) => Math.max(h - 1, 0))
+              }
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                if (items[highlighted]) pick(items[highlighted])
+                else createManual()
+              }
               if (e.key === 'Escape') setOpen(false)
             }}
           />
-          <span><Search size={14} /></span>
+          <span>
+            <Search size={14} />
+          </span>
         </div>
       )}
       {open && (
         <div className="combo-pop" style={{ minWidth: 420 }}>
           <div className="row wrap" style={{ gap: 4, padding: 4 }}>
             {TYPES.map((t) => (
-              <button type="button" key={t.v} className={`chip ${type === t.v ? 'on' : ''}`} onMouseDown={(e) => { e.preventDefault(); setType(t.v) }}>{t.l}</button>
+              <button
+                type="button"
+                key={t.v}
+                className={`chip ${type === t.v ? 'on' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  setType(t.v)
+                }}
+              >
+                {t.l}
+              </button>
             ))}
             {res.isFetching && <div className="spinner" style={{ marginLeft: 'auto' }} />}
           </div>
-          {localCount > 0 && <div className="combo-group">{res.data?.local[0]?.favorite ? 'Избранное и мои инструменты' : 'Мои инструменты'}</div>}
+          {localCount > 0 && (
+            <div className="combo-group">
+              {res.data?.local[0]?.favorite ? 'Избранное и мои инструменты' : 'Мои инструменты'}
+            </div>
+          )}
           {items.map((i, idx) => (
             <div key={`${i.id ?? 'r'}-${i.symbol}-${i.exchange}`}>
-              {idx === localCount && (res.data?.remote.length ?? 0) > 0 && <div className="combo-group">TradingView</div>}
-              <div className={`combo-item ${idx === hl ? 'hl' : ''}`} onMouseEnter={() => setHl(idx)} onMouseDown={(e) => { e.preventDefault(); pick(i) }}>
-                <InstrumentLogo i={i} />
+              {idx === localCount && (res.data?.remote.length ?? 0) > 0 && (
+                <div className="combo-group">TradingView</div>
+              )}
+              <div
+                className={`combo-item ${idx === highlighted ? 'hl' : ''}`}
+                onMouseEnter={() => setHighlighted(idx)}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pick(i)
+                }}
+              >
+                <InstrumentLogo instrument={i} />
                 <div style={{ minWidth: 0 }}>
-                  <div><b>{i.symbol}</b> <span className="muted small">{i.exchange}</span></div>
-                  <div className="small muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 260 }}>{i.description}</div>
+                  <div>
+                    <b>{i.symbol}</b> <span className="muted small">{i.exchange}</span>
+                  </div>
+                  <div
+                    className="small muted"
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      maxWidth: 260,
+                    }}
+                  >
+                    {i.description}
+                  </div>
                 </div>
                 <div className="meta">
                   {i.type && <span>{TYPE_RU[i.type] ?? i.type}</span>}
                   {i.currency && <span className="badge">{i.currency}</span>}
                   {i.id && (
-                    <button type="button" className={`star ${i.favorite ? 'on' : ''}`} title={i.favorite ? 'Убрать из избранного' : 'В избранное'}
-                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); toggleFav(i) }}>
+                    <button
+                      type="button"
+                      className={`star ${i.favorite ? 'on' : ''}`}
+                      title={i.favorite ? 'Убрать из избранного' : 'В избранное'}
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        toggleFav(i)
+                      }}
+                    >
                       <Star size={14} fill={i.favorite ? 'currentColor' : 'none'} />
                     </button>
                   )}
@@ -151,13 +234,27 @@ export default function InstrumentPicker({ value, onChange, autoFocus }: {
               </div>
             </div>
           ))}
-          {res.data?.error && <div className="small muted" style={{ padding: 8 }}>{res.data.error} — доступны сохранённые инструменты.</div>}
+          {res.data?.error && (
+            <div className="small muted" style={{ padding: 8 }}>
+              {res.data.error} — доступны сохранённые инструменты.
+            </div>
+          )}
           {text.trim() && (
-            <div className="combo-item" onMouseDown={(e) => { e.preventDefault(); createManual() }}>
+            <div
+              className="combo-item"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                createManual()
+              }}
+            >
               <span className="muted">Добавить вручную:</span> <b>{text.trim().toUpperCase()}</b>
             </div>
           )}
-          {!res.isFetching && items.length === 0 && !text && <div className="small muted" style={{ padding: 8 }}>Начните вводить тикер</div>}
+          {!res.isFetching && items.length === 0 && !text && (
+            <div className="small muted" style={{ padding: 8 }}>
+              Начните вводить тикер
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,11 +1,11 @@
 """Чтение эталонной книги Excel: вводимые данные и кэшированные результаты формул."""
+
 from __future__ import annotations
 
 from datetime import datetime
 from functools import lru_cache
 
 import openpyxl
-
 from app import calc
 from app.config import SAMPLE_XLSX
 from app.services.parsing import norm_header

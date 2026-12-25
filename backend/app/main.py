@@ -1,4 +1,5 @@
 """FastAPI-приложение: API, медиа и собранный фронтенд."""
+
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
@@ -9,12 +10,35 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
-from .api import accounts, backtests, dicts, finance, io, market, media, notes, planner, reports, settings, stats, trades
+from .api import (
+    accounts,
+    backtests,
+    dicts,
+    finance,
+    io,
+    market,
+    media,
+    notes,
+    planner,
+    reports,
+    settings,
+    stats,
+    trades,
+)
 
 FIELD_NAMES = {
-    "grade": "Оценка", "entry_at": "Дата входа", "risk_pct": "Риск %", "pnl": "Результат", "account_id": "Счёт",
-    "direction": "Направление", "currency": "Валюта", "instrument": "Инструмент", "name": "Название",
-    "initial_deposit": "Начальный депозит", "title": "Заголовок", "fx_rate_manual": "Курс USD/RUB",
+    "grade": "Оценка",
+    "entry_at": "Дата входа",
+    "risk_pct": "Риск %",
+    "pnl": "Результат",
+    "account_id": "Счёт",
+    "direction": "Направление",
+    "currency": "Валюта",
+    "instrument": "Инструмент",
+    "name": "Название",
+    "initial_deposit": "Начальный депозит",
+    "title": "Заголовок",
+    "fx_rate_manual": "Курс USD/RUB",
 }
 
 
@@ -26,7 +50,9 @@ async def lifespan(_app: FastAPI):
     try:
         with db.SessionLocal() as session:
             seed_defaults(session)
-    except Exception:  # таблиц ещё нет (миграции не применены) — справочники создадутся при следующем запуске
+    except (
+        Exception
+    ):  # таблиц ещё нет (миграции не применены) - справочники создадутся при следующем запуске
         pass
     yield
 
@@ -37,7 +63,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request: Request, exc: RequestValidationError):
-        """Ошибки валидации — по-русски и с названием поля."""
+        """Ошибки валидации - по-русски и с названием поля."""
         errors = []
         for e in exc.errors():
             loc = [str(x) for x in e.get("loc", []) if x not in ("body", "query", "path")]
@@ -50,7 +76,21 @@ def create_app() -> FastAPI:
             errors.append({"field": ".".join(loc), "message": f"{field}: {msg}" if field else msg})
         return JSONResponse(status_code=422, content={"detail": errors})
 
-    for r in (accounts, trades, dicts, settings, stats, market, reports, media, notes, io, finance, backtests, planner):
+    for r in (
+        accounts,
+        trades,
+        dicts,
+        settings,
+        stats,
+        market,
+        reports,
+        media,
+        notes,
+        io,
+        finance,
+        backtests,
+        planner,
+    ):
         app.include_router(r.router)
 
     app.mount("/media", StaticFiles(directory=config.MEDIA_DIR, check_dir=False), name="media")
@@ -71,7 +111,11 @@ def create_app() -> FastAPI:
 
         @app.get("/", include_in_schema=False)
         def no_frontend():
-            return JSONResponse({"detail": "Фронтенд не собран: выполните `make build` (или `npm run build` в frontend/)."})
+            return JSONResponse(
+                {
+                    "detail": "Фронтенд не собран: выполните `make build` (или `npm run build` в frontend/)."
+                }
+            )
 
     return app
 

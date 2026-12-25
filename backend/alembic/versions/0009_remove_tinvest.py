@@ -17,7 +17,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute("PRAGMA secure_delete=ON")  # удалённое затирается в файле
     # данные: токен; движения, созданные импортом (не свои и не связанные с «Финансами»); импортированные сделки
-    # становятся обычными ручными; инструменты из импорта — удаляются, если нигде не используются
+    # становятся обычными ручными; инструменты из импорта - удаляются, если нигде не используются
     op.execute("DELETE FROM settings WHERE key LIKE 'secret.%'")
     op.execute("DELETE FROM cash_flows WHERE external_id IS NOT NULL AND comment = 'T-Invest' "
                "AND id NOT IN (SELECT cash_flow_id FROM fin_operations WHERE cash_flow_id IS NOT NULL)")

@@ -1,4 +1,5 @@
 """Бэкап папки data/: согласованная копия БД (SQLite backup API) + медиа, в zip с датой."""
+
 from __future__ import annotations
 
 import sqlite3
@@ -28,11 +29,15 @@ def create_backup() -> Path:
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
             if db_copy.exists():
                 zf.write(db_copy, "data/journal.db")
-            for p in sorted(config.DATA_DIR.rglob("*")):
-                rel = p.relative_to(config.DATA_DIR)
-                if not p.is_file() or rel.parts[0] in SKIP_DIRS or rel.name.startswith("journal.db"):
+            for path in sorted(config.DATA_DIR.rglob("*")):
+                rel = path.relative_to(config.DATA_DIR)
+                if (
+                    not path.is_file()
+                    or rel.parts[0] in SKIP_DIRS
+                    or rel.name.startswith("journal.db")
+                ):
                     continue
-                zf.write(p, f"data/{rel.as_posix()}")
+                zf.write(path, f"data/{rel.as_posix()}")
     return target
 
 
@@ -40,13 +45,21 @@ def list_backups() -> list[dict]:
     if not config.BACKUP_DIR.exists():
         return []
     return [
-        {"name": p.name, "size": p.stat().st_size, "created": datetime.fromtimestamp(p.stat().st_mtime)}
+        {
+            "name": p.name,
+            "size": p.stat().st_size,
+            "created": datetime.fromtimestamp(p.stat().st_mtime),
+        }
         for p in sorted(config.BACKUP_DIR.glob("backup_*.zip"), reverse=True)
     ]
 
 
 def backup_path(name: str) -> Path | None:
-    p = (config.BACKUP_DIR / name).resolve()
-    if p.parent != config.BACKUP_DIR.resolve() or not p.name.startswith("backup_") or not p.exists():
+    path = (config.BACKUP_DIR / name).resolve()
+    if (
+        path.parent != config.BACKUP_DIR.resolve()
+        or not path.name.startswith("backup_")
+        or not path.exists()
+    ):
         return None
-    return p
+    return path

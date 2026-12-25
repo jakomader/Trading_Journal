@@ -1,4 +1,5 @@
 """Общие зависимости роутеров."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ SessionDep = Depends(get_session)
 
 @dataclass
 class Scope:
-    """Какой счёт смотрим и в какой валюте. account_id=None — все счета."""
+    """Какой счёт смотрим и в какой валюте. account_id=None - все счета."""
 
     account_id: int | None
     currency: str | None
@@ -22,13 +23,15 @@ class Scope:
 
 def scope(
     account_id: int | None = Query(default=None, description="Счёт; пусто — все счета"),
-    currency: str | None = Query(default=None, pattern="^(RUB|USD|USDT)$", description="Валюта отображения"),
+    currency: str | None = Query(
+        default=None, pattern="^(RUB|USD|USDT)$", description="Валюта отображения"
+    ),
 ) -> Scope:
     return Scope(account_id or None, currency)
 
 
-def ledger_for(session: Session, sc: Scope) -> trades_svc.Ledger:
-    return trades_svc.load_ledger(session, sc.account_id, sc.currency)
+def ledger_for(session: Session, scope: Scope) -> trades_svc.Ledger:
+    return trades_svc.load_ledger(session, scope.account_id, scope.currency)
 
 
 def not_found(what: str = "Объект") -> HTTPException:

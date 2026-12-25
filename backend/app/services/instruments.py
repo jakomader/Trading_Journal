@@ -1,4 +1,5 @@
 """Инструменты: поиск по локальному справочнику и TradingView, кэш логотипов."""
+
 from __future__ import annotations
 
 import re
@@ -27,7 +28,11 @@ def _strip_em(s: str | None) -> str | None:
 
 
 def parse_tv_item(item: dict) -> dict:
-    logo = item.get("logoid") or item.get("base-currency-logoid") or (item.get("logo") or {}).get("logoid")
+    logo = (
+        item.get("logoid")
+        or item.get("base-currency-logoid")
+        or (item.get("logo") or {}).get("logoid")
+    )
     exchange = item.get("source_id") or item.get("exchange")
     if exchange == "RUS":
         exchange = "MOEX"
@@ -58,37 +63,48 @@ def tv_search(text: str, search_type: str | None = None, timeout: float = 4.0) -
     data = resp.json()
     items = data.get("symbols", data) if isinstance(data, dict) else data
     out, seen = [], set()
-    for it in items:
-        p = parse_tv_item(it)
-        key = (p["symbol"], p["exchange"])
-        if p["symbol"] and key not in seen:
+    for item in items:
+        parsed = parse_tv_item(item)
+        key = (parsed["symbol"], parsed["exchange"])
+        if parsed["symbol"] and key not in seen:
             seen.add(key)
-            out.append(p)
+            out.append(parsed)
     return out
 
 
 def local_search(session: Session, text: str, limit: int = 20) -> list[Instrument]:
-    q = select(Instrument)
+    query = select(Instrument)
     if text:
         like = f"%{text.upper()}%"
-        q = q.where(or_(func.upper(Instrument.symbol).like(like), func.upper(Instrument.description).like(like)))
+        query = query.where(
+            or_(
+                func.upper(Instrument.symbol).like(like),
+                func.upper(Instrument.description).like(like),
+            )
+        )
     # Сначала часто используемые
     usage = (
-        select(Trade.instrument_id, func.count().label("n")).group_by(Trade.instrument_id).subquery()
+        select(Trade.instrument_id, func.count().label("n"))
+        .group_by(Trade.instrument_id)
+        .subquery()
     )
-    q = q.outerjoin(usage, usage.c.instrument_id == Instrument.id).order_by(
+    query = query.outerjoin(usage, usage.c.instrument_id == Instrument.id).order_by(
         Instrument.favorite.desc(), func.coalesce(usage.c.n, 0).desc(), Instrument.symbol
     )
-    return list(session.scalars(q.limit(limit)))
+    return list(session.scalars(query.limit(limit)))
 
 
 def upsert(session: Session, data: dict) -> Instrument:
     symbol = data["symbol"].strip().upper()
     exchange = data.get("exchange") or None
-    obj = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.exchange == exchange))
+    obj = session.scalar(
+        select(Instrument).where(Instrument.symbol == symbol, Instrument.exchange == exchange)
+    )
     if obj is None and exchange:
-        # Тикер без биржи (например, из импорта Excel) — дополняем данными TradingView
-        obj = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.exchange.is_(None)))
+        # Тикер без биржи (например, из импорта Excel) - дополняем данными TradingView
+        obj = session.scalar(
+            select(Instrument).where(Instrument.symbol == symbol, Instrument.exchange.is_(None))
+        )
     if obj is None:
         obj = Instrument(symbol=symbol)
         session.add(obj)
@@ -106,7 +122,7 @@ def logo_path(logo_id: str) -> Path | None:
 
 
 def get_logo(logo_id: str) -> Path | None:
-    """Логотип из локального кэша; при отсутствии — скачать с TradingView."""
+    """Логотип из локального кэша; при отсутствии - скачать с TradingView."""
     path = logo_path(logo_id)
     if path is None:
         return None

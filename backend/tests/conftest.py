@@ -1,4 +1,5 @@
 """Общие фикстуры: отдельная папка data/ и БД на каждый тест, сеть отключена."""
+
 from __future__ import annotations
 
 import importlib

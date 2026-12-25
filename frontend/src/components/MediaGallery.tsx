@@ -24,8 +24,11 @@ export function imagesFromClipboard(e: ClipboardEvent): File[] {
   const files: File[] = []
   for (const item of Array.from(e.clipboardData?.items ?? [])) {
     if (item.kind === 'file' && item.type.startsWith('image/')) {
-      const f = item.getAsFile()
-      if (f) files.push(new File([f], f.name || `screenshot-${Date.now()}.png`, { type: f.type }))
+      const file = item.getAsFile()
+      if (file)
+        files.push(
+          new File([file], file.name || `screenshot-${Date.now()}.png`, { type: file.type }),
+        )
     }
   }
   return files
@@ -38,7 +41,13 @@ const URL_RE = /^https?:\/\/\S+$/i
  * загружаются после сохранения (см. uploadPending).
  */
 export default function MediaGallery({
-  tradeId, media, onChanged, pending, setPending, onOpen, globalPaste = true,
+  tradeId,
+  media,
+  onChanged,
+  pending,
+  setPending,
+  onOpen,
+  globalPaste = true,
 }: {
   tradeId: number | null
   media: Media[]
@@ -59,21 +68,30 @@ export default function MediaGallery({
   const addFiles = async (files: File[], kind?: MediaKind) => {
     if (!files.length) return
     if (tradeId === null) {
-      setPending([...pending, ...files.map((f, i) => ({ key: `${Date.now()}-${i}`, file: f, kind: kind ?? autoKind(total + i), caption: '', preview: URL.createObjectURL(f) }))])
+      setPending([
+        ...pending,
+        ...files.map((f, i) => ({
+          key: `${Date.now()}-${i}`,
+          file: f,
+          kind: kind ?? autoKind(total + i),
+          caption: '',
+          preview: URL.createObjectURL(f),
+        })),
+      ])
       return
     }
     setBusy(true)
     try {
       for (const [i, f] of files.entries()) {
-        const fd = new FormData()
-        fd.append('files', f)
-        fd.append('trade_id', String(tradeId))
-        fd.append('kind', kind ?? autoKind(total + i))
-        await api.post('/api/media/upload', fd)
+        const formData = new FormData()
+        formData.append('files', f)
+        formData.append('trade_id', String(tradeId))
+        formData.append('kind', kind ?? autoKind(total + i))
+        await api.post('/api/media/upload', formData)
       }
       onChanged()
-    } catch (e) {
-      toast('error', (e as Error).message)
+    } catch (err) {
+      toast('error', (err as Error).message)
     } finally {
       setBusy(false)
     }
@@ -81,7 +99,10 @@ export default function MediaGallery({
 
   const addLink = async (url: string) => {
     url = url.trim()
-    if (!URL_RE.test(url)) { toast('warn', 'Вставьте ссылку http(s)'); return }
+    if (!URL_RE.test(url)) {
+      toast('warn', 'Вставьте ссылку http(s)')
+      return
+    }
     if (tradeId === null) {
       setPending([...pending, { key: `${Date.now()}`, url, kind: autoKind(total), caption: '' }])
       setLink('')
@@ -89,25 +110,29 @@ export default function MediaGallery({
     }
     setBusy(true)
     try {
-      const m = await api.post<Media>('/api/media/link', { url, trade_id: tradeId, kind: autoKind(total) })
-      if (m.warning) toast('warn', m.warning)
+      const uploaded = await api.post<Media>('/api/media/link', {
+        url,
+        trade_id: tradeId,
+        kind: autoKind(total),
+      })
+      if (uploaded.warning) toast('warn', uploaded.warning)
       setLink('')
       onChanged()
-    } catch (e) {
-      toast('error', (e as Error).message)
+    } catch (error) {
+      toast('error', (error as Error).message)
     } finally {
       setBusy(false)
     }
   }
 
-  // Ctrl+V в любом месте страницы: картинка из буфера → скриншот; ссылка — только если фокус не в поле ввода
+  // Ctrl+V в любом месте страницы: картинка из буфера → скриншот; ссылка - только если фокус не в поле ввода
   useEffect(() => {
     if (!globalPaste) return
-    const h = (e: ClipboardEvent) => {
+    const handler = (e: ClipboardEvent) => {
       const files = imagesFromClipboard(e)
       if (files.length) {
-        const t = e.target as HTMLElement
-        if (t.closest?.('.ProseMirror')) return
+        const target = e.target as HTMLElement
+        if (target.closest?.('.ProseMirror')) return
         e.preventDefault()
         addFiles(files)
         return
@@ -115,39 +140,42 @@ export default function MediaGallery({
       const t = e.target as HTMLElement
       const typing = ['INPUT', 'TEXTAREA'].includes(t.tagName) || t.isContentEditable
       const text = e.clipboardData?.getData('text/plain')?.trim() ?? ''
-      if (!typing && URL_RE.test(text)) { e.preventDefault(); addLink(text) }
+      if (!typing && URL_RE.test(text)) {
+        e.preventDefault()
+        addLink(text)
+      }
     }
-    document.addEventListener('paste', h)
-    return () => document.removeEventListener('paste', h)
+    document.addEventListener('paste', handler)
+    return () => document.removeEventListener('paste', handler)
   })
 
-  const update = async (m: Media, patch: Partial<Media>) => {
+  const update = async (item: Media, patch: Partial<Media>) => {
     try {
-      await api.put(`/api/media/${m.id}`, patch)
+      await api.put(`/api/media/${item.id}`, patch)
       onChanged()
-    } catch (e) {
-      toast('error', (e as Error).message)
+    } catch (err) {
+      toast('error', (err as Error).message)
     }
   }
 
-  const remove = async (m: Media) => {
+  const remove = async (media: Media) => {
     if (!confirm('Удалить скриншот?')) return
-    await api.del(`/api/media/${m.id}`)
+    await api.del(`/api/media/${media.id}`)
     onChanged()
   }
 
   const reorder = async (from: number, to: number) => {
     if (from === to) return
     const ids = media.map((m) => m.id)
-    const [x] = ids.splice(from, 1)
-    ids.splice(to, 0, x)
+    const [moved] = ids.splice(from, 1)
+    ids.splice(to, 0, moved)
     await api.post('/api/media/reorder', { ids })
     onChanged()
   }
 
-  const refetch = async (m: Media) => {
-    const r = await api.post<Media>(`/api/media/${m.id}/refetch`)
-    if (r.warning) toast('warn', r.warning)
+  const refetch = async (media: Media) => {
+    const result = await api.post<Media>(`/api/media/${media.id}/refetch`)
+    if (result.warning) toast('warn', result.warning)
     onChanged()
   }
 
@@ -158,7 +186,10 @@ export default function MediaGallery({
         tabIndex={0}
         onClick={() => fileRef.current?.click()}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && fileRef.current?.click()}
-        onDragOver={(e) => { e.preventDefault(); setOver(true) }}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setOver(true)
+        }}
         onDragLeave={() => setOver(false)}
         onDrop={(e) => {
           e.preventDefault()
@@ -166,49 +197,125 @@ export default function MediaGallery({
           const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'))
           if (files.length) addFiles(files)
           else {
-            const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')
+            const url =
+              e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')
             if (url) addLink(url)
           }
         }}
       >
         <div className="row" style={{ justifyContent: 'center' }}>
           {busy ? <div className="spinner" /> : <ImagePlus size={18} />}
-          <span><b>Ctrl+V</b> — вставить скриншот · перетащите файлы сюда · или нажмите, чтобы выбрать</span>
+          <span>
+            <b>Ctrl+V</b> — вставить скриншот · перетащите файлы сюда · или нажмите, чтобы выбрать
+          </span>
         </div>
-        <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            addFiles(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
       </div>
       <div className="row">
         <Link2 size={16} className="muted" />
-        <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Ссылка на снимок TradingView (tradingview.com/x/…) или картинку"
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(link) } }} />
-        <button type="button" className="btn" onClick={() => addLink(link)} disabled={!link.trim()}>Добавить</button>
+        <input
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          placeholder="Ссылка на снимок TradingView (tradingview.com/x/…) или картинку"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              addLink(link)
+            }
+          }}
+        />
+        <button type="button" className="btn" onClick={() => addLink(link)} disabled={!link.trim()}>
+          Добавить
+        </button>
       </div>
       {(media.length > 0 || pending.length > 0) && (
         <div className="thumbs">
           {media.map((m, i) => (
-            <div key={m.id} className="thumb" draggable
-              onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag !== null) reorder(drag, i); setDrag(null) }}>
+            <div
+              key={m.id}
+              className="thumb"
+              draggable
+              onDragStart={() => setDrag(i)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (drag !== null) reorder(drag, i)
+                setDrag(null)
+              }}
+            >
               {m.link_only ? (
                 <div className="linkonly">
                   <div>
                     <div>Превью нет</div>
-                    <a href={m.source_url!} target="_blank" rel="noreferrer">{m.source_url}</a>
+                    <a href={m.source_url!} target="_blank" rel="noreferrer">
+                      {m.source_url}
+                    </a>
                   </div>
                 </div>
               ) : (
-                <img src={m.thumb_url!} alt={m.caption ?? KIND_RU[m.kind]} onClick={() => onOpen(media.filter((x) => x.url).indexOf(m))} />
+                <img
+                  src={m.thumb_url!}
+                  alt={m.caption ?? KIND_RU[m.kind]}
+                  onClick={() => onOpen(media.filter((x) => x.url).indexOf(m))}
+                />
               )}
               <div className="tools">
-                <span className="icon-btn" title="Перетащите для смены порядка" style={{ cursor: 'grab' }}><GripVertical size={14} /></span>
-                {m.link_only && <button type="button" className="icon-btn" onClick={() => refetch(m)} title="Повторить загрузку превью"><RefreshCw size={14} /></button>}
-                <button type="button" className="icon-btn" onClick={() => remove(m)} title="Удалить"><Trash2 size={14} /></button>
+                <span
+                  className="icon-btn"
+                  title="Перетащите для смены порядка"
+                  style={{ cursor: 'grab' }}
+                >
+                  <GripVertical size={14} />
+                </span>
+                {m.link_only && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => refetch(m)}
+                    title="Повторить загрузку превью"
+                  >
+                    <RefreshCw size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => remove(m)}
+                  title="Удалить"
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
               <div className="bar">
-                <select value={m.kind} onChange={(e) => update(m, { kind: e.target.value as MediaKind })} style={{ width: 110 }}>
-                  {KINDS.map((k) => <option key={k} value={k}>{KIND_RU[k]}</option>)}
+                <select
+                  value={m.kind}
+                  onChange={(e) => update(m, { kind: e.target.value as MediaKind })}
+                  style={{ width: 110 }}
+                >
+                  {KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {KIND_RU[k]}
+                    </option>
+                  ))}
                 </select>
-                <input defaultValue={m.caption ?? ''} placeholder="Подпись" onBlur={(e) => e.target.value !== (m.caption ?? '') && update(m, { caption: e.target.value })} />
+                <input
+                  defaultValue={m.caption ?? ''}
+                  placeholder="Подпись"
+                  onBlur={(e) =>
+                    e.target.value !== (m.caption ?? '') && update(m, { caption: e.target.value })
+                  }
+                />
               </div>
             </div>
           ))}
@@ -216,19 +323,50 @@ export default function MediaGallery({
             <div key={p.key} className="thumb">
               {p.preview ? <img src={p.preview} alt="" /> : <div className="linkonly">{p.url}</div>}
               <div className="tools">
-                <button type="button" className="icon-btn" onClick={() => setPending(pending.filter((x) => x.key !== p.key))} title="Убрать"><Trash2 size={14} /></button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setPending(pending.filter((x) => x.key !== p.key))}
+                  title="Убрать"
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
               <div className="bar">
-                <select value={p.kind} onChange={(e) => setPending(pending.map((x) => (x.key === p.key ? { ...x, kind: e.target.value as MediaKind } : x)))} style={{ width: 110 }}>
-                  {KINDS.map((k) => <option key={k} value={k}>{KIND_RU[k]}</option>)}
+                <select
+                  value={p.kind}
+                  onChange={(e) =>
+                    setPending(
+                      pending.map((x) =>
+                        x.key === p.key ? { ...x, kind: e.target.value as MediaKind } : x,
+                      ),
+                    )
+                  }
+                  style={{ width: 110 }}
+                >
+                  {KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {KIND_RU[k]}
+                    </option>
+                  ))}
                 </select>
-                <input value={p.caption} placeholder="Подпись" onChange={(e) => setPending(pending.map((x) => (x.key === p.key ? { ...x, caption: e.target.value } : x)))} />
+                <input
+                  value={p.caption}
+                  placeholder="Подпись"
+                  onChange={(e) =>
+                    setPending(
+                      pending.map((x) => (x.key === p.key ? { ...x, caption: e.target.value } : x)),
+                    )
+                  }
+                />
               </div>
             </div>
           ))}
         </div>
       )}
-      {pending.length > 0 && <div className="small muted">Скриншоты загрузятся после сохранения сделки.</div>}
+      {pending.length > 0 && (
+        <div className="small muted">Скриншоты загрузятся после сохранения сделки.</div>
+      )}
     </div>
   )
 }
@@ -238,15 +376,20 @@ export async function uploadPending(tradeId: number, pending: PendingItem[]): Pr
   const warnings: string[] = []
   for (const p of pending) {
     if (p.file) {
-      const fd = new FormData()
-      fd.append('files', p.file)
-      fd.append('trade_id', String(tradeId))
-      fd.append('kind', p.kind)
-      if (p.caption) fd.append('caption', p.caption)
-      await api.post('/api/media/upload', fd)
+      const formData = new FormData()
+      formData.append('files', p.file)
+      formData.append('trade_id', String(tradeId))
+      formData.append('kind', p.kind)
+      if (p.caption) formData.append('caption', p.caption)
+      await api.post('/api/media/upload', formData)
     } else if (p.url) {
-      const m = await api.post<Media>('/api/media/link', { url: p.url, trade_id: tradeId, kind: p.kind, caption: p.caption || null })
-      if (m.warning) warnings.push(m.warning)
+      const media = await api.post<Media>('/api/media/link', {
+        url: p.url,
+        trade_id: tradeId,
+        kind: p.kind,
+        caption: p.caption || null,
+      })
+      if (media.warning) warnings.push(media.warning)
     }
   }
   return warnings

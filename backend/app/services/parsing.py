@@ -1,4 +1,5 @@
 """Разбор значений из Excel/CSV: даты, числа, направления, валюты, Да/Нет, оценки."""
+
 from __future__ import annotations
 
 import hashlib
@@ -66,11 +67,26 @@ def parse_percent(v: object, field: str = "") -> float | None:
 
 
 _DATE_FORMATS = [
-    "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d.%m.%Y", "%d.%m.%y %H:%M", "%d.%m.%y",
-    "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d",
-    "%d/%m/%Y %H:%M", "%d/%m/%Y",
-    "%B %d, %Y %I:%M %p", "%B %d, %Y %H:%M", "%B %d, %Y", "%b %d, %Y %I:%M %p", "%b %d, %Y",
-    "%m/%d/%Y %I:%M %p", "%m/%d/%Y %H:%M", "%m/%d/%Y",
+    "%d.%m.%Y %H:%M:%S",
+    "%d.%m.%Y %H:%M",
+    "%d.%m.%Y",
+    "%d.%m.%y %H:%M",
+    "%d.%m.%y",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%dT%H:%M",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+    "%d/%m/%Y %H:%M",
+    "%d/%m/%Y",
+    "%B %d, %Y %I:%M %p",
+    "%B %d, %Y %H:%M",
+    "%B %d, %Y",
+    "%b %d, %Y %I:%M %p",
+    "%b %d, %Y",
+    "%m/%d/%Y %I:%M %p",
+    "%m/%d/%Y %H:%M",
+    "%m/%d/%Y",
 ]
 
 
@@ -87,7 +103,7 @@ def parse_datetime(v: object, field: str = "дата") -> datetime | None:
 
         return from_excel(v)
     s = str(v).strip()
-    # Notion: «November 5, 2025 → November 6, 2025» — берём начало диапазона
+    # Notion: «November 5, 2025 → November 6, 2025» - берём начало диапазона
     s = s.split("→")[0].strip()
     s = re.sub(r"\s*\(?(GMT|UTC)[^)]*\)?$", "", s)
     for fmt in _DATE_FORMATS:
@@ -111,10 +127,10 @@ def parse_time(v: object) -> time | None:
     if isinstance(v, float) and 0 <= v < 1:
         secs = round(v * 86400)
         return time(secs // 3600, secs % 3600 // 60)
-    m = re.match(r"^(\d{1,2})[:.](\d{2})", str(v).strip())
-    if not m:
+    match = re.match(r"^(\d{1,2})[:.](\d{2})", str(v).strip())
+    if not match:
         raise ParseError(f"«{v}» — не удалось распознать время")
-    return time(int(m.group(1)), int(m.group(2)))
+    return time(int(match.group(1)), int(match.group(2)))
 
 
 def parse_direction(v: object) -> str:
@@ -173,6 +189,7 @@ def parse_tags(v: object) -> list[str]:
 
 def row_hash(data: dict, occurrence: int) -> str:
     """Отпечаток сделки для защиты от дублей при повторном импорте."""
+
     def num(x):
         return "" if x is None else f"{float(x):.8g}"
 
@@ -187,14 +204,12 @@ def row_hash(data: dict, occurrence: int) -> str:
         num(data.get("volume")),
         str(occurrence),
     ]
-    if data.get("account_name"):  # одна и та же сделка на разных счетах (копии) — не дубль
+    if data.get("account_name"):  # одна и та же сделка на разных счетах (копии) - не дубль
         parts.append(data["account_name"].casefold())
     return hashlib.sha1("|".join(parts).encode()).hexdigest()
 
 
-# ---------------------------------------------------------------------------
 # Экспорт Notion: relation-ссылки, диапазоны дат, Result, RR/PnL
-# ---------------------------------------------------------------------------
 
 _NOTION_LINK = re.compile(r"\s*\((?:https?://)?(?:www\.)?notion\.so/[^)]*\)")
 
@@ -220,12 +235,23 @@ def parse_date_range_end(v: object) -> datetime | None:
 
 
 RESULT_MAP = {
-    "win": ("closed", None), "прибыль": ("closed", None), "profit": ("closed", None),
-    "lose": ("closed", -1.0), "loss": ("closed", -1.0), "убыток": ("closed", -1.0),
-    "be": ("closed", 0.0), "breakeven": ("closed", 0.0), "бу": ("closed", 0.0),
-    "missed": ("missed", None), "пропущена": ("missed", None), "пропущено": ("missed", None),
-    "in progress": ("open", None), "open": ("open", None), "открыта": ("open", None),
-    "закрыта": ("closed", None), "closed": ("closed", None),
+    "win": ("closed", None),
+    "прибыль": ("closed", None),
+    "profit": ("closed", None),
+    "lose": ("closed", -1.0),
+    "loss": ("closed", -1.0),
+    "убыток": ("closed", -1.0),
+    "be": ("closed", 0.0),
+    "breakeven": ("closed", 0.0),
+    "бу": ("closed", 0.0),
+    "missed": ("missed", None),
+    "пропущена": ("missed", None),
+    "пропущено": ("missed", None),
+    "in progress": ("open", None),
+    "open": ("open", None),
+    "открыта": ("open", None),
+    "закрыта": ("closed", None),
+    "closed": ("closed", None),
 }
 
 
@@ -242,7 +268,7 @@ def parse_result(v: object) -> tuple[str, float | None] | None:
 
 
 def parse_rr_pnl(v: object) -> tuple[str, float] | None:
-    """Поле RR/PnL из Notion: «3.46» — результат в R, «1000$» / «$-250» — в деньгах."""
+    """Поле RR/PnL из Notion: «3.46» - результат в R, «1000$» / «$-250» - в деньгах."""
     if is_blank(v):
         return None
     s = str(v).strip()

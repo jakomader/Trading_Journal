@@ -1,13 +1,14 @@
 """Рыночные данные для журнала: свечи для графика сделки, последние цены открытых позиций, MAE/MFE.
 
-Источник — ISS Мосбиржи (бесплатно, без ключей; данные с задержкой до 15 минут). Инструменты вне Мосбиржи
+Источник - ISS Мосбиржи (бесплатно, без ключей; данные с задержкой до 15 минут). Инструменты вне Мосбиржи
 не поддерживаются.
 """
+
 from __future__ import annotations
 
 import time as _time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy.orm import Session
@@ -17,7 +18,7 @@ from ..models import Instrument, Trade
 MSK = timezone(timedelta(hours=3))
 ISS = "https://iss.moex.com/iss"
 MOEX_EXCHANGES = {"MOEX", "RUS", "MOEX_BONDS", "FORTS", "MICEX"}
-LIVE_TTL = 40.0  # секунд — не чаще одного запроса цены на инструмент
+LIVE_TTL = 40.0  # секунд - не чаще одного запроса цены на инструмент
 
 # интервал: (секунд, код интервала ISS)
 INTERVALS = {"1m": (60, 1), "10m": (600, 10), "1h": (3600, 60), "1d": (86400, 24)}
@@ -47,14 +48,12 @@ class Source:
     label: str
 
 
-def aware(dt: datetime) -> datetime:
-    """Время журнала — локальное без пояса."""
-    return dt.astimezone() if dt.tzinfo is None else dt
+def aware(moment: datetime) -> datetime:
+    """Время журнала - локальное без пояса."""
+    return moment.astimezone() if moment.tzinfo is None else moment
 
 
-# ---------------------------------------------------------------------------
 # Источник котировок инструмента
-# ---------------------------------------------------------------------------
 
 
 def is_moex(inst: Instrument) -> bool:
@@ -67,18 +66,16 @@ def source_for(session: Session, inst: Instrument) -> Source | None:
     return None
 
 
-# ---------------------------------------------------------------------------
 # ISS Мосбиржи
-# ---------------------------------------------------------------------------
 
 _boards: dict[str, tuple[str, str, str] | None] = {}
 
 
 def _iss(path: str, params: dict) -> dict:
     try:
-        r = httpx.get(f"{ISS}{path}", params={"iss.meta": "off", **params}, timeout=10)
-        r.raise_for_status()
-        return r.json()
+        response = httpx.get(f"{ISS}{path}", params={"iss.meta": "off", **params}, timeout=10)
+        response.raise_for_status()
+        return response.json()
     except (httpx.HTTPError, ValueError) as e:
         raise MarketError(f"Мосбиржа недоступна: {e.__class__.__name__}") from e
 
@@ -86,7 +83,10 @@ def _iss(path: str, params: dict) -> dict:
 def moex_board(secid: str) -> tuple[str, str, str] | None:
     """(engine, market, board) основного режима торгов бумаги."""
     if secid not in _boards:
-        data = _iss(f"/securities/{secid}.json", {"iss.only": "boards", "boards.columns": "boardid,market,engine,is_primary"})
+        data = _iss(
+            f"/securities/{secid}.json",
+            {"iss.only": "boards", "boards.columns": "boardid,market,engine,is_primary"},
+        )
         rows = data.get("boards", {}).get("data", [])
         prim = next((r for r in rows if r[3] == 1), None)
         _boards[secid] = (prim[2], prim[1], prim[0]) if prim else None
@@ -103,12 +103,19 @@ def _moex_candles(secid: str, start: datetime, end: datetime, code: int) -> list
     out: list[Candle] = []
     pos = 0
     for _ in range(100):
-        data = _iss(path, {"from": s.strftime("%Y-%m-%d %H:%M:%S"), "till": e.strftime("%Y-%m-%d %H:%M:%S"),
-                           "interval": code, "start": pos})
+        data = _iss(
+            path,
+            {
+                "from": s.strftime("%Y-%m-%d %H:%M:%S"),
+                "till": e.strftime("%Y-%m-%d %H:%M:%S"),
+                "interval": code,
+                "start": pos,
+            },
+        )
         rows = data.get("candles", {}).get("data", [])
-        for o, c, h, lo, _v, _vol, begin, _end in rows:
+        for o, cell, h, lo, _v, _vol, begin, _end in rows:
             t = datetime.strptime(begin, "%Y-%m-%d %H:%M:%S").replace(tzinfo=MSK)
-            out.append(Candle(int(t.timestamp()), o, h, lo, c))
+            out.append(Candle(int(t.timestamp()), o, h, lo, cell))
         if len(rows) < 500:
             break
         pos += len(rows)
@@ -120,31 +127,37 @@ def _moex_last(secid: str) -> tuple[float, datetime] | None:
     if board is None:
         return None
     engine, market, boardid = board
-    data = _iss(f"/engines/{engine}/markets/{market}/boards/{boardid}/securities/{secid}.json",
-                {"iss.only": "marketdata", "marketdata.columns": "LAST,SYSTIME"})
+    data = _iss(
+        f"/engines/{engine}/markets/{market}/boards/{boardid}/securities/{secid}.json",
+        {"iss.only": "marketdata", "marketdata.columns": "LAST,SYSTIME"},
+    )
     rows = data.get("marketdata", {}).get("data", [])
     if not rows or rows[0][0] is None:
         return None
     last, systime = rows[0]
-    at = datetime.strptime(systime, "%Y-%m-%d %H:%M:%S").replace(tzinfo=MSK) if systime else datetime.now(MSK)
+    at = (
+        datetime.strptime(systime, "%Y-%m-%d %H:%M:%S").replace(tzinfo=MSK)
+        if systime
+        else datetime.now(MSK)
+    )
     return float(last), at
 
 
-# ---------------------------------------------------------------------------
 # Свечи
-# ---------------------------------------------------------------------------
 
 _candle_cache: dict[tuple, tuple[float, list[Candle]]] = {}
 
 
-def candles(session: Session, src: Source, start: datetime, end: datetime, iv: str) -> list[Candle]:
+def candles(
+    session: Session, src: Source, start: datetime, end: datetime, interval: str
+) -> list[Candle]:
     start, end = aware(start), aware(end)
-    key = (src.kind, src.id, iv, int(start.timestamp()), int(end.timestamp()))
+    key = (src.kind, src.id, interval, int(start.timestamp()), int(end.timestamp()))
     hit = _candle_cache.get(key)
     if hit and hit[0] > _time.monotonic():
         return hit[1]
-    data = _moex_candles(src.id, start, end, INTERVALS[iv][1])
-    finished = end < datetime.now(timezone.utc) - timedelta(hours=1)
+    data = _moex_candles(src.id, start, end, INTERVALS[interval][1])
+    finished = end < datetime.now(UTC) - timedelta(hours=1)
     _candle_cache[key] = (_time.monotonic() + (6 * 3600 if finished else 60), data)
     if len(_candle_cache) > 300:
         _candle_cache.pop(next(iter(_candle_cache)))
@@ -155,43 +168,49 @@ def intervals_for(src: Source) -> list[str]:
     return list(INTERVALS)
 
 
-def chart_window(src: Source, entry: datetime, exit_: datetime | None) -> tuple[str, datetime, datetime]:
+def chart_window(
+    src: Source, entry: datetime, exit_: datetime | None
+) -> tuple[str, datetime, datetime]:
     """Интервал и окно графика: сделка целиком с запасом по краям, не больше CHART_TARGET свечей."""
     entry = aware(entry)
-    end = aware(exit_) if exit_ else datetime.now(timezone.utc)
+    end = aware(exit_) if exit_ else datetime.now(UTC)
     span = max((end - entry).total_seconds(), 60.0)
     options = intervals_for(src)
-    for iv in options:
-        sec = INTERVALS[iv][0]
+    for interval in options:
+        sec = INTERVALS[interval][0]
         pad = max(span * 0.6, 40 * sec)
         if (span + 2 * pad) / sec <= CHART_TARGET:
             break
-    sec = INTERVALS[iv][0]
+    sec = INTERVALS[interval][0]
     pad = timedelta(seconds=max(span * 0.6, 40 * sec))
-    right = min(end + pad, datetime.now(timezone.utc))
-    return iv, entry - pad, right
+    right = min(end + pad, datetime.now(UTC))
+    return interval, entry - pad, right
 
 
 def excursion_interval(src: Source, entry: datetime, exit_: datetime) -> str:
     """Самые мелкие свечи, которыми сделку можно покрыть без лишних запросов."""
     span = (aware(exit_) - aware(entry)).total_seconds()
-    for iv, limit in (("1m", 86400), ("10m", 7 * 86400), ("1h", 90 * 86400)):
+    for interval, limit in (("1m", 86400), ("10m", 7 * 86400), ("1h", 90 * 86400)):
         if span <= limit:
-            return iv
+            return interval
     return "1d"
 
 
-# ---------------------------------------------------------------------------
 # MAE / MFE
-# ---------------------------------------------------------------------------
 
 
-def excursion(cs: list[Candle], entry: datetime, exit_: datetime, entry_price: float, direction: str,
-              interval_sec: int) -> tuple[float, float] | None:
+def excursion(
+    candle_list: list[Candle],
+    entry: datetime,
+    exit_: datetime,
+    entry_price: float,
+    direction: str,
+    interval_sec: int,
+) -> tuple[float, float] | None:
     """(MAE, MFE) в единицах цены: насколько цена уходила против позиции и в её сторону.
-    Берутся свечи, пересекающиеся со временем сделки (точность — размер свечи)."""
+    Берутся свечи, пересекающиеся со временем сделки (точность - размер свечи)."""
     a, b = aware(entry).timestamp(), aware(exit_).timestamp()
-    sel = [c for c in cs if c.t + interval_sec > a and c.t <= b]
+    sel = [c for c in candle_list if c.t + interval_sec > a and c.t <= b]
     if not sel:
         return None
     hi, lo = max(c.h for c in sel), min(c.l for c in sel)
@@ -200,27 +219,35 @@ def excursion(cs: list[Candle], entry: datetime, exit_: datetime, entry_price: f
     return max(hi - entry_price, 0.0), max(entry_price - lo, 0.0)
 
 
-def compute_excursion(session: Session, t: Trade, src: Source | None = None) -> bool:
-    if t.status != "closed" or not t.exit_at or t.entry_price is None or t.instrument is None or t.exit_at <= t.entry_at:
+def compute_excursion(session: Session, trade: Trade, src: Source | None = None) -> bool:
+    if (
+        trade.status != "closed"
+        or not trade.exit_at
+        or trade.entry_price is None
+        or trade.instrument is None
+        or trade.exit_at <= trade.entry_at
+    ):
         return False
-    src = src or source_for(session, t.instrument)
+    src = src or source_for(session, trade.instrument)
     if src is None:
         return False
-    iv = excursion_interval(src, t.entry_at, t.exit_at)
-    sec = INTERVALS[iv][0]
-    start = aware(t.entry_at) - timedelta(seconds=sec)
-    cs = candles(session, src, start, aware(t.exit_at) + timedelta(seconds=sec), iv)
-    res = excursion(cs, t.entry_at, t.exit_at, t.entry_price, t.direction, sec)
+    interval = excursion_interval(src, trade.entry_at, trade.exit_at)
+    sec = INTERVALS[interval][0]
+    start = aware(trade.entry_at) - timedelta(seconds=sec)
+    candle_list = candles(
+        session, src, start, aware(trade.exit_at) + timedelta(seconds=sec), interval
+    )
+    res = excursion(
+        candle_list, trade.entry_at, trade.exit_at, trade.entry_price, trade.direction, sec
+    )
     if res is None:
         return False
-    t.mae, t.mfe = round(res[0], 8), round(res[1], 8)
-    t.excursion_at = datetime.now()
+    trade.mae, trade.mfe = round(res[0], 8), round(res[1], 8)
+    trade.excursion_at = datetime.now()
     return True
 
 
-# ---------------------------------------------------------------------------
 # Последние цены (кэш LIVE_TTL секунд)
-# ---------------------------------------------------------------------------
 
 _price_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
@@ -242,14 +269,18 @@ def last_prices(session: Session, sources: list[Source]) -> dict[tuple[str, str]
             errors.append(str(e))
             continue
         if res:
-            out[(s.kind, s.id)] = {"price": res[0], "time": res[1].isoformat(), "source": "Мосбиржа, задержка до 15 мин"}
+            out[(s.kind, s.id)] = {
+                "price": res[0],
+                "time": res[1].isoformat(),
+                "source": "Мосбиржа, задержка до 15 мин",
+            }
             _price_cache[(s.kind, s.id)] = (now + LIVE_TTL, out[(s.kind, s.id)])
     if errors:
         out[("error", "")] = {"error": errors[0]}
     return out
 
 
-def unrealized(t: Trade, price: float) -> float:
+def unrealized(trade: Trade, price: float) -> float:
     """Нереализованный результат открытой позиции в валюте сделки."""
-    sign = 1 if t.direction == "long" else -1
-    return sign * (price - (t.entry_price or 0.0)) * (t.volume or 0.0)
+    sign = 1 if trade.direction == "long" else -1
+    return sign * (price - (trade.entry_price or 0.0)) * (trade.volume or 0.0)

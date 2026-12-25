@@ -1,4 +1,5 @@
 """Pydantic v2-схемы API."""
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -50,7 +51,9 @@ class TradeIn(BaseModel):
     commission: float = 0.0
     plan_followed: bool | None = None
     checklist: dict[str, bool] | None = None  # чек-лист входа: правило → выполнено
-    manage_checklist: dict[str, bool] | None = None  # правила сопровождения, отмечаются при закрытии
+    manage_checklist: dict[str, bool] | None = (
+        None  # правила сопровождения, отмечаются при закрытии
+    )
     checklist_reasons: dict[str, str] | None = None  # почему правило не выполнено
     best_price: float | None = None  # лучшая цена за время сделки (MFE), если записываете сами
     worst_price: float | None = None  # худшая цена (MAE)
@@ -238,7 +241,7 @@ class CsvMappingIn(BaseModel):
 
 class ImportCommitIn(BaseModel):
     token: str
-    account_id: int | None = None  # None — создать новый счёт из параметров файла
+    account_id: int | None = None  # None - создать новый счёт из параметров файла
     account_name: str | None = None
     blank_rate: Literal["default", "cbr"] = "default"
     apply_settings: bool = False
@@ -254,7 +257,7 @@ class CsvCommitIn(BaseModel):
     save_as: str | None = None
 
 
-# --- Личные финансы ------------------------------------------------------------------------------------
+# Личные финансы
 
 WalletKind = Literal["card", "cash", "bank", "broker", "crypto", "other"]
 FinOpKind = Literal["income", "expense", "transfer", "invest"]
@@ -302,8 +305,8 @@ class FinOperationIn(BaseModel):
 
 class FinBudgetIn(BaseModel):
     category_id: int
-    month: date | None = None  # пусто — бюджет на каждый месяц
-    amount: float | None = Field(default=None, ge=0)  # пусто — удалить
+    month: date | None = None  # пусто - бюджет на каждый месяц
+    amount: float | None = Field(default=None, ge=0)  # пусто - удалить
 
 
 class FinRecurringIn(BaseModel):
@@ -335,7 +338,7 @@ class FinHoldingIn(BaseModel):
 class FinGoalIn(BaseModel):
     kind: PeriodKind
     start: date
-    target: float | None = None  # пусто — вернуть цель по умолчанию
+    target: float | None = None  # пусто - вернуть цель по умолчанию
 
 
 class FinWishIn(BaseModel):
@@ -410,7 +413,8 @@ class BacktestIn(BaseModel):
 
 
 class BacktestTradeIn(BaseModel):
-    """Результат — либо R напрямую, либо цены входа, стопа и выхода (R посчитается)."""
+    """Результат - либо R напрямую, либо цены входа, стопа и выхода (R посчитается)."""
+
     at: datetime
     direction: Direction = "long"
     entry: float | None = Field(default=None, gt=0)
@@ -427,7 +431,7 @@ class FinIncomeGoalIn(BaseModel):
     goal_date: date | None = None
     count_work: bool = True
     tax: float = Field(default=0.13, ge=0, lt=1)  # налог с прибыли сделок, доля
-    plan_start: date | None = None  # месяц начала плана; пусто — текущий при изменении цели
+    plan_start: date | None = None  # месяц начала плана; пусто - текущий при изменении цели
 
 
 class FinMilestoneIn(BaseModel):

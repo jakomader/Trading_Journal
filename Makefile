@@ -1,9 +1,9 @@
-# Торговый журнал — основные команды. Требуются Python 3.12+ и Node.js 20+.
+# Торговый журнал: основные команды. Требуются Python 3.12+ и Node.js 20+.
 PY ?= python3.12
 VENV = .venv
 VPY = $(VENV)/bin/python
 
-.PHONY: install build run seed dev test backup update
+.PHONY: install build run seed dev test format backup update
 
 install:            ## Установить зависимости бэкенда и фронтенда и собрать фронтенд
 	test -d $(VENV) || $(PY) -m venv $(VENV)
@@ -26,6 +26,11 @@ dev:                ## Разработка: API с автоперезагруз
 
 test:               ## Тесты расчётов и API
 	cd backend && ../$(VPY) -m pytest -q
+
+format:             ## Отформатировать код (ruff, prettier)
+	$(VPY) -m ruff check --fix backend run.py
+	$(VPY) -m ruff format backend run.py
+	cd frontend && npx prettier --write src
 
 backup:             ## Бэкап папки data/ в data/backups/backup_<дата>.zip
 	$(VPY) -c "import sys; sys.path.insert(0, 'backend'); from app.services.backup import create_backup; print(create_backup())"

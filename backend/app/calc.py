@@ -1,10 +1,11 @@
 """Все расчёты журнала: P&L, R, баланс, просадки, серии, лимиты, статистика, цели, ряды для графиков.
 
-Модуль не знает о БД: на вход — список TradeIn и CalcSettings, на выход — dataclass'ы и словари.
-Все суммы — в базовой валюте счёта (для рублёвого счёта это ₽, как в Excel).
-fx_rate сделки — курс пересчёта валюты сделки в валюту счёта.
-Формулы повторяют книгу Excel «Торговый журнал (RUB + USD)» (см. docs/PLAN.md).
+Модуль не знает о БД: на вход - список TradeIn и CalcSettings, на выход - dataclass'ы и словари.
+Все суммы - в базовой валюте счёта (для рублёвого счёта это ₽, как в Excel).
+fx_rate сделки - курс пересчёта валюты сделки в валюту счёта.
+Формулы повторяют книгу Excel «Торговый журнал (RUB + USD)» (см. docs/calculations.md).
 """
+
 from __future__ import annotations
 
 import math
@@ -20,17 +21,25 @@ OUTCOME_RU = {WIN: "Прибыль", LOSS: "Убыток", BE: "БУ"}
 PERIOD_RU = {"day": "день", "week": "неделя", "quarter": "квартал"}
 WEEKDAYS_RU = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
 MONTHS_RU = [
-    "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
-    "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
+    "Январь",
+    "Февраль",
+    "Март",
+    "Апрель",
+    "Май",
+    "Июнь",
+    "Июль",
+    "Август",
+    "Сентябрь",
+    "Октябрь",
+    "Ноябрь",
+    "Декабрь",
 ]
 
 STATUS_OK, STATUS_NEAR, STATUS_STOP = "ok", "near", "stop"
 GOAL_ABOVE, GOAL_NEAR, GOAL_BELOW = "above", "near", "below"
 
 
-# ---------------------------------------------------------------------------
 # Входные данные
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -42,7 +51,9 @@ class CalcSettings:
     near_ratio: float = 0.75
     goal_week: float = 0.015
     goal_year: float = 0.30
-    grade_risk: dict = field(default_factory=lambda: {"A+": 0.02, "A": 0.015, "B+": 0.01, "B": 0.005})
+    grade_risk: dict = field(
+        default_factory=lambda: {"A+": 0.02, "A": 0.015, "B+": 0.01, "B": 0.005}
+    )
     # Движения средств счёта [(время, сумма в валюте счёта)]: + пополнение, − вывод/выплата.
     cash_flows: tuple = ()
 
@@ -73,7 +84,7 @@ class TradeIn:
     executions: tuple[str, ...] = ()
     account: str | None = None
     is_copy: bool = False
-    breakeven: bool = False  # стоп перенесён на вход — позиция больше не рискует депозитом
+    breakeven: bool = False  # стоп перенесён на вход - позиция больше не рискует депозитом
 
     @property
     def duration_min(self) -> float | None:
@@ -86,7 +97,7 @@ USD_LIKE = ("USD", "USDT")
 
 
 def conversion_rate(src: str, dst: str, usd_rub: float | None) -> float:
-    """Курс пересчёта суммы из валюты src в dst. USDT = USD 1:1; usd_rub — ₽ за 1 $."""
+    """Курс пересчёта суммы из валюты src в dst. USDT = USD 1:1; usd_rub - ₽ за 1 $."""
     if src == dst or (src in USD_LIKE and dst in USD_LIKE):
         return 1.0
     if not usd_rub:
@@ -103,44 +114,42 @@ def needs_usd_rub(src: str, dst: str) -> bool:
     return src != dst and "RUB" in (src, dst)
 
 
-def risk_mismatch(grade: str | None, risk_pct: float, s: CalcSettings) -> bool:
-    if not grade or grade not in s.grade_risk:
+def risk_mismatch(grade: str | None, risk_pct: float, settings: CalcSettings) -> bool:
+    if not grade or grade not in settings.grade_risk:
         return False
-    return abs(float(s.grade_risk[grade]) - float(risk_pct)) > 1e-9
+    return abs(float(settings.grade_risk[grade]) - float(risk_pct)) > 1e-9
 
 
-# ---------------------------------------------------------------------------
 # Периоды
-# ---------------------------------------------------------------------------
 
 
-def week_start(d: date) -> date:
-    return d - timedelta(days=d.weekday())
+def week_start(day: date) -> date:
+    return day - timedelta(days=day.weekday())
 
 
-def quarter_start(d: date) -> date:
-    return date(d.year, (d.month - 1) // 3 * 3 + 1, 1)
+def quarter_start(day: date) -> date:
+    return date(day.year, (day.month - 1) // 3 * 3 + 1, 1)
 
 
-def month_end(d: date) -> date:
-    nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+def month_end(day: date) -> date:
+    nxt = date(day.year + (day.month == 12), day.month % 12 + 1, 1)
     return nxt - timedelta(days=1)
 
 
-def period_bounds(kind: str, d: date) -> tuple[date, date]:
+def period_bounds(kind: str, day: date) -> tuple[date, date]:
     if kind == "day":
-        return d, d
+        return day, day
     if kind == "week":
-        s = week_start(d)
+        s = week_start(day)
         return s, s + timedelta(days=6)
     if kind == "month":
-        s = date(d.year, d.month, 1)
+        s = date(day.year, day.month, 1)
         return s, month_end(s)
     if kind == "quarter":
-        s = quarter_start(d)
+        s = quarter_start(day)
         return s, month_end(date(s.year, s.month + 2, 1))
     if kind == "year":
-        return date(d.year, 1, 1), date(d.year, 12, 31)
+        return date(day.year, 1, 1), date(day.year, 12, 31)
     raise ValueError(kind)
 
 
@@ -161,9 +170,7 @@ def period_label(kind: str, start: date) -> str:
     return str(start.year)
 
 
-# ---------------------------------------------------------------------------
 # Леджер: построчный расчёт как в листе «Журнал сделок»
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -203,8 +210,8 @@ class Row:
         return self.trade.entry_at.date()
 
 
-def sort_key(t: TradeIn) -> tuple[datetime, int]:
-    return (t.entry_at, t.id)
+def sort_key(trade: TradeIn) -> tuple[datetime, int]:
+    return (trade.entry_at, trade.id)
 
 
 def outcome_of(net_amt: float) -> str:
@@ -219,84 +226,90 @@ def _safe_div(a: float, b: float) -> float:
     return a / b if b else 0.0
 
 
-def _period_keys_of(d: date) -> tuple[tuple[str, date], ...]:
-    return (("day", d), ("week", week_start(d)), ("quarter", quarter_start(d)))
+def _period_keys_of(day: date) -> tuple[tuple[str, date], ...]:
+    return (("day", day), ("week", week_start(day)), ("quarter", quarter_start(day)))
 
 
-def sorted_flows(s: CalcSettings) -> list[tuple[datetime, float]]:
-    return sorted((at, float(amt)) for at, amt in s.cash_flows)
+def sorted_flows(settings: CalcSettings) -> list[tuple[datetime, float]]:
+    return sorted((at, float(amt)) for at, amt in settings.cash_flows)
 
 
-def compute_ledger(trades: Iterable[TradeIn], s: CalcSettings) -> list[Row]:
+def compute_ledger(trades: Iterable[TradeIn], settings: CalcSettings) -> list[Row]:
     """Хронологический расчёт закрытых сделок (открытые и пропущенные в баланс не входят).
     Порядок ввода не важен. Движения средств меняют депозит, но не считаются просадкой."""
     ordered = sorted((t for t in trades if t.status == "closed"), key=sort_key)
-    flows = sorted_flows(s)
+    flows = sorted_flows(settings)
     fi = 0
     rows: list[Row] = []
-    deposit = float(s.initial_deposit)
+    deposit = float(settings.initial_deposit)
     cum_flows = 0.0
     peak: float | None = None
     win_streak = loss_streak = 0
     cum: dict[tuple[str, date], float] = defaultdict(float)
     flow_cum: dict[tuple[str, date], float] = defaultdict(float)
 
-    for i, t in enumerate(ordered, start=1):
-        while fi < len(flows) and flows[fi][0] <= t.entry_at:
+    for i, trade in enumerate(ordered, start=1):
+        while fi < len(flows) and flows[fi][0] <= trade.entry_at:
             at, amt = flows[fi]
             deposit += amt
             cum_flows += amt
             for key in _period_keys_of(at.date()):
                 flow_cum[key] += amt
             fi += 1
-        fx = float(t.fx_rate or 0.0)
-        risk_base = deposit * float(t.risk_pct or 0.0)
-        risk_ccy = _safe_div(risk_base, fx)
-        if t.result_r is not None:
-            net_amt = float(t.result_r) * risk_base
-            net = _safe_div(net_amt, fx)
+        rate = float(trade.fx_rate or 0.0)
+        risk_base = deposit * float(trade.risk_pct or 0.0)
+        risk_ccy = _safe_div(risk_base, rate)
+        if trade.result_r is not None:
+            net_amt = float(trade.result_r) * risk_base
+            net = _safe_div(net_amt, rate)
         else:
-            net = float(t.pnl or 0.0) - float(t.commission or 0.0)
-            net_amt = net * fx
-        r = float(t.result_r) if t.result_r is not None else _safe_div(net_amt, risk_base)
+            net = float(trade.pnl or 0.0) - float(trade.commission or 0.0)
+            net_amt = net * rate
+        r_value = (
+            float(trade.result_r) if trade.result_r is not None else _safe_div(net_amt, risk_base)
+        )
         ret = _safe_div(net_amt, deposit)
         after = deposit + net_amt
         outcome = outcome_of(net_amt)
-        # Пик — максимум балансов после сделок (Excel: =MAX($X$2:Xn)), начальный депозит не входит.
+        # Пик - максимум балансов после сделок (Excel: =MAX($X$2:Xn)), начальный депозит не входит.
         # Пополнения и выводы исключаются, чтобы вывод денег не выглядел как просадка.
         adj = after - cum_flows
         peak = adj if peak is None else max(peak, adj)
-        dd = _safe_div(adj - peak, peak)
+        drawdown = _safe_div(adj - peak, peak)
         win_streak = win_streak + 1 if outcome == WIN else 0
         loss_streak = loss_streak + 1 if outcome == LOSS else 0
 
-        d = t.entry_at.date()
+        day = trade.entry_at.date()
         per: dict[str, tuple[float, float, float]] = {}
-        for kind, key in (("day", d), ("week", week_start(d)), ("quarter", quarter_start(d))):
+        for kind, key in (("day", day), ("week", week_start(day)), ("quarter", quarter_start(day))):
             prior = cum[(kind, key)]
             cum[(kind, key)] = prior + net_amt
             total = cum[(kind, key)]
-            start_bal = after - total - flow_cum[(kind, key)]  # баланс на начало периода (Excel: X - AI)
+            start_bal = (
+                after - total - flow_cum[(kind, key)]
+            )  # баланс на начало периода (Excel: X - AI)
             per[kind] = (total, _safe_div(total, start_bal), _safe_div(prior, start_bal))
 
-        limits_after = [k for k in ("day", "week", "quarter") if per[k][1] <= -s.limit(k)]
-        violation_periods = [k for k in ("day", "week", "quarter") if per[k][2] <= -s.limit(k)]
+        limits_after = [k for k in ("day", "week", "quarter") if per[k][1] <= -settings.limit(k)]
+        violation_periods = [
+            k for k in ("day", "week", "quarter") if per[k][2] <= -settings.limit(k)
+        ]
 
         rows.append(
             Row(
-                trade=t,
+                trade=trade,
                 seq=i,
                 deposit_before=deposit,
                 risk_base=risk_base,
                 risk_ccy=risk_ccy,
                 net_pnl=net,
                 net_base=net_amt,
-                r=r,
+                r=r_value,
                 ret=ret,
                 deposit_after=after,
                 outcome=outcome,
                 peak=peak,
-                drawdown=dd,
+                drawdown=drawdown,
                 win_streak=win_streak,
                 loss_streak=loss_streak,
                 day_pnl=per["day"][0],
@@ -315,9 +328,7 @@ def compute_ledger(trades: Iterable[TradeIn], s: CalcSettings) -> list[Row]:
     return rows
 
 
-# ---------------------------------------------------------------------------
 # Кривая баланса по подмножеству (для фильтров)
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -332,13 +343,13 @@ class EquityPoint:
     cum_r: float
 
 
-def equity_path(rows: Sequence[Row], s: CalcSettings | None = None) -> list[EquityPoint]:
+def equity_path(rows: Sequence[Row], settings: CalcSettings | None = None) -> list[EquityPoint]:
     """Баланс по выбранным сделкам: от депозита до первой из них + накопленный P&L подмножества
-    (+ движения средств между ними). Пик и просадка — без учёта пополнений/выводов.
+    (+ движения средств между ними). Пик и просадка - без учёта пополнений/выводов.
     Без фильтров и движений совпадает со столбцами X/AE/AF Excel."""
     if not rows:
         return []
-    flows = sorted_flows(s) if s else []
+    flows = sorted_flows(settings) if settings else []
     bal = rows[0].deposit_before
     prev_at = rows[0].trade.entry_at
     flows_since = 0.0
@@ -357,8 +368,16 @@ def equity_path(rows: Sequence[Row], s: CalcSettings | None = None) -> list[Equi
         is_peak = peak is None or adj > peak
         peak = adj if peak is None else max(peak, adj)
         out.append(
-            EquityPoint(row.seq, row.id, row.trade.entry_at, bal, peak + flows_since, _safe_div(adj - peak, peak),
-                        is_peak, cum_r)
+            EquityPoint(
+                row.seq,
+                row.id,
+                row.trade.entry_at,
+                bal,
+                peak + flows_since,
+                _safe_div(adj - peak, peak),
+                is_peak,
+                cum_r,
+            )
         )
     return out
 
@@ -375,8 +394,15 @@ def streak_runs(rows: Sequence[Row]) -> list[dict]:
             run["pnl"] += row.net_base
         else:
             runs.append(
-                {"type": row.outcome, "length": 1, "start_seq": row.seq, "end_seq": row.seq,
-                 "start": row.day, "end": row.day, "pnl": row.net_base}
+                {
+                    "type": row.outcome,
+                    "length": 1,
+                    "start_seq": row.seq,
+                    "end_seq": row.seq,
+                    "start": row.day,
+                    "end": row.day,
+                    "pnl": row.net_base,
+                }
             )
     return runs
 
@@ -390,9 +416,7 @@ def max_streaks(rows: Sequence[Row]) -> tuple[int, int]:
     return best_w, best_l
 
 
-# ---------------------------------------------------------------------------
 # Сводные метрики (лист «Дашборд»)
-# ---------------------------------------------------------------------------
 
 
 def _avg(xs: Sequence[float]) -> float:
@@ -407,18 +431,20 @@ def profit_factor(rows: Sequence[Row]) -> float | None:
     return gross_win / gross_loss
 
 
-def summary(rows: Sequence[Row], s: CalcSettings, all_rows: Sequence[Row] | None = None) -> dict:
-    """Метрики дашборда по набору сделок (rows — уже отфильтрованные, в хронологическом порядке).
-    all_rows — полный леджер, нужен для текущего баланса и истории лимитов."""
+def summary(
+    rows: Sequence[Row], settings: CalcSettings, all_rows: Sequence[Row] | None = None
+) -> dict:
+    """Метрики дашборда по набору сделок (rows - уже отфильтрованные, в хронологическом порядке).
+    all_rows - полный леджер, нужен для текущего баланса и истории лимитов."""
     all_rows = rows if all_rows is None else all_rows
     n = len(rows)
     wins = [r for r in rows if r.outcome == WIN]
     losses = [r for r in rows if r.outcome == LOSS]
-    eq = equity_path(rows, s)
-    start_balance = rows[0].deposit_before if rows else float(s.initial_deposit)
-    end_balance = eq[-1].balance if eq else start_balance
+    equity = equity_path(rows, settings)
+    start_balance = rows[0].deposit_before if rows else float(settings.initial_deposit)
+    end_balance = equity[-1].balance if equity else start_balance
     total_pnl = sum(r.net_base for r in rows)
-    flows_all = sorted_flows(s)
+    flows_all = sorted_flows(settings)
     durations = [r.trade.duration_min for r in rows if r.trade.duration_min is not None]
     months = {(r.day.year, r.day.month) for r in rows}
     if rows:
@@ -430,13 +456,15 @@ def summary(rows: Sequence[Row], s: CalcSettings, all_rows: Sequence[Row] | None
     plan_known = [r for r in rows if r.trade.plan_followed is not None]
 
     filtered_ids = {r.id for r in rows}
-    hist = limit_history(all_rows, s)
+    hist = limit_history(all_rows, settings)
     days = [p for p in hist["days"] if any(i in filtered_ids for i in p["trade_ids"])]
     weeks = [p for p in hist["weeks"] if any(i in filtered_ids for i in p["trade_ids"])]
     quarters = [p for p in hist["quarters"] if any(i in filtered_ids for i in p["trade_ids"])]
 
     return {
-        "current_balance": float(s.initial_deposit) + sum(r.net_base for r in all_rows) + sum(a for _, a in flows_all),
+        "current_balance": float(settings.initial_deposit)
+        + sum(r.net_base for r in all_rows)
+        + sum(a for _, a in flows_all),
         "start_balance": start_balance,
         "end_balance": end_balance,
         "total_pnl": total_pnl,
@@ -463,7 +491,7 @@ def summary(rows: Sequence[Row], s: CalcSettings, all_rows: Sequence[Row] | None
         "avg_loss_pct": _avg([r.ret for r in losses]),
         "best_trade": max((r.net_base for r in rows), default=0.0),
         "worst_trade": min((r.net_base for r in rows), default=0.0),
-        "max_drawdown": min((p.drawdown for p in eq), default=0.0),
+        "max_drawdown": min((p.drawdown for p in equity), default=0.0),
         "max_win_streak": max_w,
         "max_loss_streak": max_l,
         "plan_followed_pct": _safe_div(sum(1 for r in plan_known if r.trade.plan_followed), n),
@@ -479,8 +507,8 @@ def summary(rows: Sequence[Row], s: CalcSettings, all_rows: Sequence[Row] | None
 def currency_breakdown(rows: Sequence[Row]) -> list[dict]:
     """Разбивка по валютам сделок: количество, P&L в валюте сделки и в валюте счёта, средний курс."""
     groups: dict[str, list[Row]] = defaultdict(list)
-    for r in rows:
-        groups[r.trade.currency].append(r)
+    for row in rows:
+        groups[row.trade.currency].append(row)
     order = ["RUB", "USD", "USDT"]
     keys = [k for k in order if k in groups] + sorted(k for k in groups if k not in order)
     return [
@@ -495,26 +523,26 @@ def currency_breakdown(rows: Sequence[Row]) -> list[dict]:
     ]
 
 
-# ---------------------------------------------------------------------------
 # Таблицы по периодам (листы День / Неделя / Месяц / Квартал / Год)
-# ---------------------------------------------------------------------------
 
 
-def balance_before(all_rows: Sequence[Row], d: date, s: CalcSettings) -> float:
+def balance_before(all_rows: Sequence[Row], day: date, settings: CalcSettings) -> float:
     """Начальный депозит + чистый P&L всех сделок с датой раньше d + движения средств до d."""
-    flows = sum(a for at, a in s.cash_flows if at.date() < d)
-    return float(s.initial_deposit) + sum(r.net_base for r in all_rows if r.day < d) + flows
+    flows = sum(a for at, a in settings.cash_flows if at.date() < day)
+    return (
+        float(settings.initial_deposit) + sum(r.net_base for r in all_rows if r.day < day) + flows
+    )
 
 
-def flows_between(s: CalcSettings, start: date, end: date) -> float:
-    return sum(a for at, a in s.cash_flows if start <= at.date() <= end)
+def flows_between(settings: CalcSettings, start: date, end: date) -> float:
+    return sum(a for at, a in settings.cash_flows if start <= at.date() <= end)
 
 
-def balance_at(all_rows: Sequence[Row], at: datetime, s: CalcSettings) -> float:
+def balance_at(all_rows: Sequence[Row], at: datetime, settings: CalcSettings) -> float:
     """Баланс счёта на момент времени (для оценки R пропущенных и открытых сделок)."""
     pnl = sum(r.net_base for r in all_rows if r.trade.entry_at < at)
-    flows = sum(a for t, a in s.cash_flows if t <= at)
-    return float(s.initial_deposit) + pnl + flows
+    flows = sum(a for t, a in settings.cash_flows if t <= at)
+    return float(settings.initial_deposit) + pnl + flows
 
 
 def _period_keys(kind: str, rows: Sequence[Row], contiguous: bool) -> list[date]:
@@ -547,30 +575,30 @@ def goal_state(actual: float, target: float) -> str:
 def period_table(
     kind: str,
     rows: Sequence[Row],
-    s: CalcSettings,
+    settings: CalcSettings,
     all_rows: Sequence[Row] | None = None,
 ) -> list[dict]:
-    """Строки таблицы периода. День — только дни со сделками; остальные периоды — сплошной ряд."""
+    """Строки таблицы периода. День - только дни со сделками; остальные периоды - сплошной ряд."""
     all_rows = rows if all_rows is None else all_rows
     by_period: dict[date, list[Row]] = defaultdict(list)
-    for r in rows:
-        by_period[period_bounds(kind, r.day)[0]].append(r)
+    for row in rows:
+        by_period[period_bounds(kind, row.day)[0]].append(row)
     keys = _period_keys(kind, rows, contiguous=kind != "day")
     first_week = week_start(all_rows[0].day) if all_rows else None
 
     out = []
     for start in keys:
         p_start, p_end = period_bounds(kind, start)
-        pr = by_period.get(start, [])
-        n = len(pr)
-        wins = sum(1 for r in pr if r.outcome == WIN)
-        losses = sum(1 for r in pr if r.outcome == LOSS)
-        start_bal = balance_before(all_rows, p_start, s)
-        pnl = sum(r.net_base for r in pr)
-        period_flows = flows_between(s, p_start, p_end)
+        period_rows = by_period.get(start, [])
+        n = len(period_rows)
+        wins = sum(1 for r in period_rows if r.outcome == WIN)
+        losses = sum(1 for r in period_rows if r.outcome == LOSS)
+        start_bal = balance_before(all_rows, p_start, settings)
+        pnl = sum(r.net_base for r in period_rows)
+        period_flows = flows_between(settings, p_start, p_end)
         end_bal = start_bal + pnl + period_flows
         ret = _safe_div(pnl, start_bal)
-        durs = [r.trade.duration_min for r in pr if r.trade.duration_min is not None]
+        durs = [r.trade.duration_min for r in period_rows if r.trade.duration_min is not None]
         item = {
             "kind": kind,
             "start": p_start,
@@ -584,36 +612,36 @@ def period_table(
             "end_balance": end_bal,
             "pnl": pnl,
             "return": ret,
-            "avg_r": _avg([r.r for r in pr]),
-            "total_r": sum(r.r for r in pr),
-            "best_trade": max((r.net_base for r in pr), default=None),
-            "worst_trade": min((r.net_base for r in pr), default=None),
-            "profit_factor": profit_factor(pr) if pr else None,
-            "max_drawdown": min((r.drawdown for r in pr), default=None),
-            "plan_followed_pct": _safe_div(sum(1 for r in pr if r.trade.plan_followed), n),
-            "violations": sum(1 for r in pr if r.violation),
+            "avg_r": _avg([r.r for r in period_rows]),
+            "total_r": sum(r.r for r in period_rows),
+            "best_trade": max((r.net_base for r in period_rows), default=None),
+            "worst_trade": min((r.net_base for r in period_rows), default=None),
+            "profit_factor": profit_factor(period_rows) if period_rows else None,
+            "max_drawdown": min((r.drawdown for r in period_rows), default=None),
+            "plan_followed_pct": _safe_div(sum(1 for r in period_rows if r.trade.plan_followed), n),
+            "violations": sum(1 for r in period_rows if r.violation),
             "flows": period_flows,
             "avg_duration_min": _avg(durs) if durs else None,
-            "trade_ids": [r.id for r in pr],
+            "trade_ids": [r.id for r in period_rows],
         }
         if kind == "day":
             item["weekday"] = WEEKDAYS_RU[p_start.weekday()]
         if kind in ("day", "week", "quarter"):
-            lim = s.limit(kind)
+            lim = settings.limit(kind)
             item["limit"] = lim
             item["limit_rub"] = start_bal * lim
             item["limit_status"] = (STATUS_STOP if ret <= -lim else STATUS_OK) if n else None
         if kind == "week" and first_week is not None:
             idx = (p_start - first_week).days // 7
-            target = float(s.initial_deposit) * (1 + s.goal_week) ** (idx + 1)
+            target = float(settings.initial_deposit) * (1 + settings.goal_week) ** (idx + 1)
             item["week_no"] = idx + 1
-            item["goal_return"] = s.goal_week
+            item["goal_return"] = settings.goal_week
             item["goal_balance"] = target
             item["goal_progress"] = _safe_div(end_bal, target)
             item["goal_status"] = goal_state(end_bal, target)
         if kind == "year":
-            target = start_bal * (1 + s.goal_year)
-            item["goal_return"] = s.goal_year
+            target = start_bal * (1 + settings.goal_year)
+            item["goal_return"] = settings.goal_year
             item["goal_balance"] = target
             item["goal_progress"] = _safe_div(end_bal, target)
             item["goal_status"] = goal_state(end_bal, target)
@@ -621,30 +649,28 @@ def period_table(
     return out
 
 
-# ---------------------------------------------------------------------------
 # Лимиты (лист «Лимиты») и блокировка
-# ---------------------------------------------------------------------------
 
 
 def limit_status(
     all_rows: Sequence[Row],
-    s: CalcSettings,
+    settings: CalcSettings,
     on: date,
     before: tuple[datetime, float] | None = None,
     exclude_id: int | None = None,
 ) -> dict:
     """Статус лимитов на дату контроля.
-    before=(entry_at, id) — учитывать только сделки, стоящие в хронологии раньше указанной позиции."""
+    before=(entry_at, id) - учитывать только сделки, стоящие в хронологии раньше указанной позиции."""
     rows = [r for r in all_rows if r.id != exclude_id]
     if before is not None:
         rows = [r for r in rows if (r.trade.entry_at, r.id) < before]
     periods = []
     for kind in ("day", "week", "quarter"):
         p_start, p_end = period_bounds(kind, on)
-        start_bal = balance_before(rows, p_start, s)
+        start_bal = balance_before(rows, p_start, settings)
         pnl = sum(r.net_base for r in rows if p_start <= r.day <= p_end)
         result = _safe_div(pnl, start_bal)
-        lim = s.limit(kind)
+        lim = settings.limit(kind)
         limit_rub = start_bal * lim
         periods.append(
             {
@@ -659,7 +685,7 @@ def limit_status(
                 "limit_rub": limit_rub,
                 "remaining": max(0.0, limit_rub + pnl),
                 "used": _safe_div(-pnl, limit_rub) if pnl < 0 else 0.0,
-                "status": limit_state(result, lim, s.near_ratio),
+                "status": limit_state(result, lim, settings.near_ratio),
             }
         )
     exceeded = [p for p in periods if p["status"] == STATUS_STOP]
@@ -686,17 +712,17 @@ def limit_status(
 
 def check_new_trade(
     all_rows: Sequence[Row],
-    s: CalcSettings,
+    settings: CalcSettings,
     entry_at: datetime,
     today: date,
     trade_id: int | None = None,
 ) -> dict:
     """Проверка сделки перед сохранением.
-    blocked — сделка попадает в текущий (или будущий) период, лимит которого уже превышен к моменту входа.
-    violation — сделка в прошлом периоде при превышенном лимите: сохраняется, но помечается нарушением."""
+    blocked - сделка попадает в текущий (или будущий) период, лимит которого уже превышен к моменту входа.
+    violation - сделка в прошлом периоде при превышенном лимите: сохраняется, но помечается нарушением."""
     position = (entry_at, trade_id if trade_id is not None else math.inf)
-    st = limit_status(all_rows, s, entry_at.date(), before=position, exclude_id=trade_id)
-    exceeded = [p for p in st["periods"] if p["status"] == STATUS_STOP]
+    status = limit_status(all_rows, settings, entry_at.date(), before=position, exclude_id=trade_id)
+    exceeded = [p for p in status["periods"] if p["status"] == STATUS_STOP]
     blocking = [p for p in exceeded if p["end"] >= today]
     blocked = bool(blocking)
     until = max((p["end"] for p in blocking), default=None)
@@ -716,24 +742,26 @@ def check_new_trade(
         "blocked": blocked,
         "violation": bool(exceeded),
         "blocked_until": until,
-        "periods": st["periods"],
+        "periods": status["periods"],
         "exceeded": [p["kind"] for p in exceeded],
         "message": message,
     }
 
 
-def limit_history(all_rows: Sequence[Row], s: CalcSettings) -> dict:
+def limit_history(all_rows: Sequence[Row], settings: CalcSettings) -> dict:
     """Дни / недели / кварталы с превышением лимита и сделки-нарушения."""
     res = {}
     for kind, key in (("day", "days"), ("week", "weeks"), ("quarter", "quarters")):
-        res[key] = [p for p in period_table(kind, all_rows, s, all_rows) if p.get("limit_status") == STATUS_STOP]
+        res[key] = [
+            p
+            for p in period_table(kind, all_rows, settings, all_rows)
+            if p.get("limit_status") == STATUS_STOP
+        ]
     res["violating_trades"] = [r.id for r in all_rows if r.violation]
     return res
 
 
-# ---------------------------------------------------------------------------
 # Разбивки (оценки, сетапы, инструменты, направления, дни недели, часы...)
-# ---------------------------------------------------------------------------
 
 
 def group_stats(rows: Sequence[Row]) -> dict:
@@ -751,19 +779,24 @@ def group_stats(rows: Sequence[Row]) -> dict:
         "total_r": sum(r.r for r in rows),
         "profit_factor": profit_factor(rows),
         "plan_followed_pct": _safe_div(sum(1 for r in rows if r.trade.plan_followed), n),
-        "avg_duration_min": _avg([r.trade.duration_min for r in rows if r.trade.duration_min is not None]) or None,
+        "avg_duration_min": _avg(
+            [r.trade.duration_min for r in rows if r.trade.duration_min is not None]
+        )
+        or None,
     }
 
 
-def breakdown(rows: Sequence[Row], key: Callable[[Row], object], order: Sequence | None = None) -> list[dict]:
+def breakdown(
+    rows: Sequence[Row], key: Callable[[Row], object], order: Sequence | None = None
+) -> list[dict]:
     groups: dict[object, list[Row]] = defaultdict(list)
-    for r in rows:
-        k = key(r)
+    for row in rows:
+        k = key(row)
         if isinstance(k, (list, tuple)):
             for kk in k:
-                groups[kk].append(r)
+                groups[kk].append(row)
         else:
-            groups[k].append(r)
+            groups[k].append(row)
     keys = list(groups)
     if order is not None:
         keys = [k for k in order if k in groups] + [k for k in keys if k not in order]
@@ -780,7 +813,10 @@ BREAKDOWN_KEYS: dict[str, tuple[Callable[[Row], object], Sequence | None]] = {
     "weekday": (lambda r: r.trade.entry_at.weekday(), list(range(7))),
     "hour": (lambda r: r.trade.entry_at.hour, list(range(24))),
     "currency": (lambda r: r.trade.currency, ["RUB", "USD"]),
-    "plan": (lambda r: {True: "Да", False: "Нет", None: "—"}[r.trade.plan_followed], ["Да", "Нет", "—"]),
+    "plan": (
+        lambda r: {True: "Да", False: "Нет", None: "—"}[r.trade.plan_followed],
+        ["Да", "Нет", "—"],
+    ),
     "tag": (lambda r: list(r.trade.tags) or ["—"], None),
     "timeframe": (lambda r: r.trade.timeframe or "—", None),
     "style": (lambda r: r.trade.style or "—", None),
@@ -794,9 +830,7 @@ def breakdown_by(rows: Sequence[Row], field_name: str) -> list[dict]:
     return breakdown(rows, key, order)
 
 
-# ---------------------------------------------------------------------------
 # Ряды для графиков
-# ---------------------------------------------------------------------------
 
 
 def r_histogram(rows: Sequence[Row], step: float = 0.5) -> list[dict]:
@@ -809,8 +843,8 @@ def r_histogram(rows: Sequence[Row], step: float = 0.5) -> list[dict]:
     while x <= hi + EPS:
         bins.append({"from": round(x, 6), "to": round(x + step, 6), "count": 0})
         x += step
-    for r in rows:
-        idx = min(int(math.floor((r.r - lo) / step + EPS)), len(bins) - 1)
+    for row in rows:
+        idx = min(int(math.floor((row.r - lo) / step + EPS)), len(bins) - 1)
         bins[idx]["count"] += 1
     return bins
 
@@ -818,7 +852,7 @@ def r_histogram(rows: Sequence[Row], step: float = 0.5) -> list[dict]:
 def rolling(rows: Sequence[Row], window: int) -> list[dict]:
     out = []
     for i in range(len(rows)):
-        win = rows[max(0, i - window + 1): i + 1]
+        win = rows[max(0, i - window + 1) : i + 1]
         out.append(
             {
                 "seq": rows[i].seq,
@@ -833,30 +867,48 @@ def rolling(rows: Sequence[Row], window: int) -> list[dict]:
 
 def heatmap_weekday_hour(rows: Sequence[Row]) -> list[dict]:
     cells: dict[tuple[int, int], list[Row]] = defaultdict(list)
-    for r in rows:
-        cells[(r.trade.entry_at.weekday(), r.trade.entry_at.hour)].append(r)
+    for row in rows:
+        cells[(row.trade.entry_at.weekday(), row.trade.entry_at.hour)].append(row)
     return [
-        {"weekday": wd, "hour": h, "trades": len(rs), "pnl": sum(x.net_base for x in rs),
-         "avg_r": _avg([x.r for x in rs])}
+        {
+            "weekday": wd,
+            "hour": h,
+            "trades": len(rs),
+            "pnl": sum(x.net_base for x in rs),
+            "avg_r": _avg([x.r for x in rs]),
+        }
         for (wd, h), rs in sorted(cells.items())
     ]
 
 
-def chart_series(rows: Sequence[Row], s: CalcSettings, all_rows: Sequence[Row], window: int = 20) -> dict:
-    eq = equity_path(rows, s)
-    days = period_table("day", rows, s, all_rows)
-    weeks = period_table("week", rows, s, all_rows)
+def chart_series(
+    rows: Sequence[Row], settings: CalcSettings, all_rows: Sequence[Row], window: int = 20
+) -> dict:
+    equity = equity_path(rows, settings)
+    days = period_table("day", rows, settings, all_rows)
+    weeks = period_table("week", rows, settings, all_rows)
     return {
         "equity": [
-            {"seq": p.seq, "trade_id": p.trade_id, "at": p.at, "balance": p.balance, "peak": p.peak,
-             "drawdown": p.drawdown, "is_peak": p.is_peak, "cum_r": p.cum_r}
-            for p in eq
+            {
+                "seq": p.seq,
+                "trade_id": p.trade_id,
+                "at": p.at,
+                "balance": p.balance,
+                "peak": p.peak,
+                "drawdown": p.drawdown,
+                "is_peak": p.is_peak,
+                "cum_r": p.cum_r,
+            }
+            for p in equity
         ],
-        "start_balance": rows[0].deposit_before if rows else float(s.initial_deposit),
-        "daily": [{"date": d["start"], "pnl": d["pnl"], "return": d["return"], "trades": d["trades"]} for d in days],
+        "start_balance": rows[0].deposit_before if rows else float(settings.initial_deposit),
+        "daily": [
+            {"date": d["start"], "pnl": d["pnl"], "return": d["return"], "trades": d["trades"]}
+            for d in days
+        ],
         "weekly": [_period_point(p) for p in weeks],
-        "monthly": [_period_point(p) for p in period_table("month", rows, s, all_rows)],
-        "quarterly": [_period_point(p) for p in period_table("quarter", rows, s, all_rows)],
+        "monthly": [_period_point(p) for p in period_table("month", rows, settings, all_rows)],
+        "quarterly": [_period_point(p) for p in period_table("quarter", rows, settings, all_rows)],
         "r_hist": r_histogram(rows),
         "rolling": rolling(rows, window),
         "window": window,
@@ -872,28 +924,47 @@ def chart_series(rows: Sequence[Row], s: CalcSettings, all_rows: Sequence[Row], 
         "by_style": breakdown_by(rows, "style"),
         "by_execution": breakdown_by(rows, "execution"),
         "heatmap": heatmap_weekday_hour(rows),
-        "limit_day": s.limit_day,
+        "limit_day": settings.limit_day,
         "goal_weeks": [
-            {"label": p["label"], "start": p["start"], "return": p["return"], "goal_return": p["goal_return"],
-             "end_balance": p["end_balance"], "goal_balance": p["goal_balance"]}
-            for p in weeks if "goal_balance" in p
+            {
+                "label": p["label"],
+                "start": p["start"],
+                "return": p["return"],
+                "goal_return": p["goal_return"],
+                "end_balance": p["end_balance"],
+                "goal_balance": p["goal_balance"],
+            }
+            for p in weeks
+            if "goal_balance" in p
         ],
         "trades": [
-            {"seq": r.seq, "id": r.id, "date": r.day, "r": r.r, "pnl": r.net_base, "outcome": r.outcome,
-             "plan": r.trade.plan_followed}
+            {
+                "seq": r.seq,
+                "id": r.id,
+                "date": r.day,
+                "r": r.r,
+                "pnl": r.net_base,
+                "outcome": r.outcome,
+                "plan": r.trade.plan_followed,
+            }
             for r in rows
         ],
     }
 
 
 def _period_point(p: dict) -> dict:
-    return {"label": p["label"], "start": p["start"], "pnl": p["pnl"], "return": p["return"], "trades": p["trades"],
-            "win_rate": p["win_rate"], "avg_r": p["avg_r"]}
+    return {
+        "label": p["label"],
+        "start": p["start"],
+        "pnl": p["pnl"],
+        "return": p["return"],
+        "trades": p["trades"],
+        "win_rate": p["win_rate"],
+        "avg_r": p["avg_r"],
+    }
 
 
-# ---------------------------------------------------------------------------
 # Цели (лист «Цели»)
-# ---------------------------------------------------------------------------
 
 
 def implied_year(week_ret: float) -> float:
@@ -904,28 +975,28 @@ def implied_week(year_ret: float) -> float:
     return (1 + year_ret) ** (1 / 52) - 1
 
 
-def goals(all_rows: Sequence[Row], s: CalcSettings, today: date) -> dict:
+def goals(all_rows: Sequence[Row], settings: CalcSettings, today: date) -> dict:
     y_start, y_end = period_bounds("year", today)
     year_rows = [r for r in all_rows if y_start <= r.day <= y_end]
-    start_bal = balance_before(all_rows, y_start, s)
+    start_bal = balance_before(all_rows, y_start, settings)
     pnl = sum(r.net_base for r in year_rows)
-    actual = start_bal + pnl + flows_between(s, y_start, y_end)
-    target = start_bal * (1 + s.goal_year) + flows_between(s, y_start, y_end)
+    actual = start_bal + pnl + flows_between(settings, y_start, y_end)
+    target = start_bal * (1 + settings.goal_year) + flows_between(settings, y_start, y_end)
     year_ret = _safe_div(pnl, start_bal)
 
-    weeks = period_table("week", all_rows, s, all_rows)
+    weeks = period_table("week", all_rows, settings, all_rows)
     w_start, w_end = period_bounds("week", today)
     cur_rows = [r for r in all_rows if w_start <= r.day <= w_end]
-    w_bal = balance_before(all_rows, w_start, s)
+    w_bal = balance_before(all_rows, w_start, settings)
     w_pnl = sum(r.net_base for r in cur_rows)
     w_ret = _safe_div(w_pnl, w_bal)
     last_week = weeks[-1] if weeks else None
 
     return {
-        "goal_week": s.goal_week,
-        "goal_year": s.goal_year,
-        "implied_year_from_week": implied_year(s.goal_week),
-        "implied_week_from_year": implied_week(s.goal_year),
+        "goal_week": settings.goal_week,
+        "goal_year": settings.goal_year,
+        "implied_year_from_week": implied_year(settings.goal_week),
+        "implied_week_from_year": implied_week(settings.goal_year),
         "year": {
             "year": today.year,
             "start_balance": start_bal,
@@ -934,7 +1005,7 @@ def goals(all_rows: Sequence[Row], s: CalcSettings, today: date) -> dict:
             "remaining": max(target - actual, 0.0),
             "return": year_ret,
             "progress_balance": _safe_div(actual, target),  # как в Excel: баланс / целевой баланс
-            "progress_return": _safe_div(year_ret, s.goal_year),
+            "progress_return": _safe_div(year_ret, settings.goal_year),
             "status": goal_state(actual, target),
             "trades": len(year_rows),
         },
@@ -945,32 +1016,52 @@ def goals(all_rows: Sequence[Row], s: CalcSettings, today: date) -> dict:
             "start_balance": w_bal,
             "pnl": w_pnl,
             "return": w_ret,
-            "goal_return": s.goal_week,
-            "progress_return": _safe_div(w_ret, s.goal_week),
-            "status": goal_state(w_bal + w_pnl, w_bal * (1 + s.goal_week)),
+            "goal_return": settings.goal_week,
+            "progress_return": _safe_div(w_ret, settings.goal_week),
+            "status": goal_state(w_bal + w_pnl, w_bal * (1 + settings.goal_week)),
             "trades": len(cur_rows),
         },
-        "last_journal_week": last_week and {
-            k: last_week[k] for k in ("label", "return", "goal_progress", "goal_status", "end_balance", "goal_balance")
+        "last_journal_week": last_week
+        and {
+            k: last_week[k]
+            for k in (
+                "label",
+                "return",
+                "goal_progress",
+                "goal_status",
+                "end_balance",
+                "goal_balance",
+            )
         },
-        "weeks_above_goal_pct": _safe_div(sum(1 for w in weeks if w["goal_status"] == GOAL_ABOVE), len(weeks)),
-        "weeks_above_weekly_target_pct": _safe_div(sum(1 for w in weeks if w["return"] >= s.goal_week), len(weeks)),
+        "weeks_above_goal_pct": _safe_div(
+            sum(1 for w in weeks if w["goal_status"] == GOAL_ABOVE), len(weeks)
+        ),
+        "weeks_above_weekly_target_pct": _safe_div(
+            sum(1 for w in weeks if w["return"] >= settings.goal_week), len(weeks)
+        ),
         "avg_week_return": _avg([w["return"] for w in weeks]),
         "weeks": [
-            {"label": w["label"], "start": w["start"], "return": w["return"], "goal_return": s.goal_week,
-             "end_balance": w["end_balance"], "goal_balance": w["goal_balance"], "goal_status": w["goal_status"]}
+            {
+                "label": w["label"],
+                "start": w["start"],
+                "return": w["return"],
+                "goal_return": settings.goal_week,
+                "end_balance": w["end_balance"],
+                "goal_balance": w["goal_balance"],
+                "goal_status": w["goal_status"],
+            }
             for w in weeks
         ],
     }
 
 
-# ---------------------------------------------------------------------------
 # Несколько счетов: объединённый леджер в валюте отображения
-# ---------------------------------------------------------------------------
 
 
-def combine_ledgers(parts: Sequence[tuple[Row, float]], initial_deposit: float, s: CalcSettings) -> list[Row]:
-    """Объединить строки разных счетов. parts — (строка счёта, множитель пересчёта валюты счёта
+def combine_ledgers(
+    parts: Sequence[tuple[Row, float]], initial_deposit: float, settings: CalcSettings
+) -> list[Row]:
+    """Объединить строки разных счетов. parts - (строка счёта, множитель пересчёта валюты счёта
     в валюту отображения на дату сделки). Баланс и просадка пересчитываются для портфеля целиком,
     R, риск % и нарушения лимитов остаются такими, как на своём счёте."""
     if not parts:
@@ -978,9 +1069,17 @@ def combine_ledgers(parts: Sequence[tuple[Row, float]], initial_deposit: float, 
     orig = {row.id: (row, factor) for row, factor in parts}
     # P&L берётся уже посчитанным на своём счёте (в т.ч. для сделок, введённых в R),
     # чтобы риск не пересчитывался от депозита всего портфеля.
-    trades = [replace(row.trade, fx_rate=row.trade.fx_rate * factor, result_r=None, pnl=row.net_pnl, commission=0.0)
-              for row, factor in parts]
-    combined = compute_ledger(trades, replace(s, initial_deposit=initial_deposit))
+    trades = [
+        replace(
+            row.trade,
+            fx_rate=row.trade.fx_rate * factor,
+            result_r=None,
+            pnl=row.net_pnl,
+            commission=0.0,
+        )
+        for row, factor in parts
+    ]
+    combined = compute_ledger(trades, replace(settings, initial_deposit=initial_deposit))
     for row in combined:
         src, factor = orig[row.id]
         row.r = src.r
@@ -991,30 +1090,35 @@ def combine_ledgers(parts: Sequence[tuple[Row, float]], initial_deposit: float, 
     return combined
 
 
-
-# ---------------------------------------------------------------------------
 # Открытые и пропущенные сделки (In Progress / Missed в Notion)
-# ---------------------------------------------------------------------------
 
 
-def potential_r(t: TradeIn, all_rows: Sequence[Row], s: CalcSettings) -> float | None:
+def potential_r(trade: TradeIn, all_rows: Sequence[Row], settings: CalcSettings) -> float | None:
     """R пропущенной/открытой сделки: введённый R или P&L / риск от баланса на момент входа."""
-    if t.result_r is not None:
-        return float(t.result_r)
-    if not t.pnl:
+    if trade.result_r is not None:
+        return float(trade.result_r)
+    if not trade.pnl:
         return None
-    risk = balance_at(all_rows, t.entry_at, s) * float(t.risk_pct or 0)
-    return _safe_div((float(t.pnl) - float(t.commission or 0)) * float(t.fx_rate or 0), risk)
+    risk = balance_at(all_rows, trade.entry_at, settings) * float(trade.risk_pct or 0)
+    return _safe_div(
+        (float(trade.pnl) - float(trade.commission or 0)) * float(trade.fx_rate or 0), risk
+    )
 
 
-def others_summary(others: Sequence[TradeIn], all_rows: Sequence[Row], s: CalcSettings) -> dict:
+def others_summary(
+    others: Sequence[TradeIn], all_rows: Sequence[Row], settings: CalcSettings
+) -> dict:
     missed = [t for t in others if t.status == "missed"]
     opened = [t for t in others if t.status == "open"]
-    rs = [r for r in (potential_r(t, all_rows, s) for t in missed) if r is not None]
+    results = [r for r in (potential_r(t, all_rows, settings) for t in missed) if r is not None]
     return {
         "open_trades": len(opened),
-        "open_risk": sum(balance_at(all_rows, t.entry_at, s) * float(t.risk_pct or 0) for t in opened if not t.breakeven),
+        "open_risk": sum(
+            balance_at(all_rows, t.entry_at, settings) * float(t.risk_pct or 0)
+            for t in opened
+            if not t.breakeven
+        ),
         "missed_trades": len(missed),
-        "missed_r": sum(rs),
-        "missed_wins": sum(1 for r in rs if r > 0),
+        "missed_r": sum(results),
+        "missed_wins": sum(1 for r in results if r > 0),
     }

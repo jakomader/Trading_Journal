@@ -1,11 +1,12 @@
 """Сверка calc.py с кэшированными значениями формул книги Excel."""
+
 from __future__ import annotations
 
 from datetime import date, datetime
 
 import pytest
-
 from app import calc
+
 from tests import excel_ref as ref
 
 
@@ -16,7 +17,11 @@ def approx(v):
 OUTCOME = {"Прибыль": calc.WIN, "Убыток": calc.LOSS, "БУ": calc.BE}
 LIMIT_STATUS = {"⛔ Превышен — стоп": calc.STATUS_STOP, "✅ В норме": calc.STATUS_OK, "—": None}
 LIMIT_STATUS_3 = {**LIMIT_STATUS, "⚠ Близко к лимиту": calc.STATUS_NEAR}
-GOAL_STATUS = {"✓ Выше цели": calc.GOAL_ABOVE, "≈ Около цели": calc.GOAL_NEAR, "↓ Ниже цели": calc.GOAL_BELOW}
+GOAL_STATUS = {
+    "✓ Выше цели": calc.GOAL_ABOVE,
+    "≈ Около цели": calc.GOAL_NEAR,
+    "↓ Ниже цели": calc.GOAL_BELOW,
+}
 CONTROL_DATE = date(2026, 10, 3)  # значение =TODAY() на момент сохранения книги
 
 

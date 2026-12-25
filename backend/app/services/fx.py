@@ -2,6 +2,7 @@
 
 USDT считается равным USD (1:1), поэтому для любых пересчётов нужен только курс USD/RUB.
 """
+
 from __future__ import annotations
 
 import time as _time
@@ -45,16 +46,20 @@ def parse_dynamic_xml(content: bytes) -> list[tuple[date, float]]:
     root = ET.fromstring(content)
     out = []
     for rec in root.findall("Record"):
-        d = datetime.strptime(rec.get("Date"), "%d.%m.%Y").date()
+        day = datetime.strptime(rec.get("Date"), "%d.%m.%Y").date()
         value = float(rec.findtext("Value").replace(",", "."))
-        out.append((d, value / float(rec.findtext("Nominal") or 1)))
+        out.append((day, value / float(rec.findtext("Nominal") or 1)))
     return sorted(out)
 
 
 def _http_range(d1: date, d2: date) -> bytes:
     resp = httpx.get(
         DYNAMIC_URL,
-        params={"date_req1": d1.strftime("%d/%m/%Y"), "date_req2": d2.strftime("%d/%m/%Y"), "VAL_NM_RQ": CBR_USD_ID},
+        params={
+            "date_req1": d1.strftime("%d/%m/%Y"),
+            "date_req2": d2.strftime("%d/%m/%Y"),
+            "VAL_NM_RQ": CBR_USD_ID,
+        },
         timeout=config.CBR_TIMEOUT,
         headers={"User-Agent": "trading-journal/1.0"},
     )
@@ -92,17 +97,17 @@ def sync_range(session: Session, d1: date, d2: date) -> int:
     return len(records)
 
 
-def get_usd_rate(session: Session, d: date, default_rate: float) -> RateResult:
+def get_usd_rate(session: Session, day: date, default_rate: float) -> RateResult:
     """Курс USD/RUB на дату: кэш → ЦБ (за 2 недели до даты) → курс по умолчанию с предупреждением."""
-    cached = session.get(FxRate, d)
+    cached = session.get(FxRate, day)
     if cached is not None:
         return RateResult(cached.rate, "cbr", cached.cbr_date)
     try:
-        records = parse_dynamic_xml(fetch_range(d - timedelta(days=14), d))
+        records = parse_dynamic_xml(fetch_range(day - timedelta(days=14), day))
         if not records:
             raise ValueError("пустой ответ")
-        _store(session, records, d - timedelta(days=14), d)
-        rec = max((r for r in records if r[0] <= d), default=None)
+        _store(session, records, day - timedelta(days=14), day)
+        rec = max((r for r in records if r[0] <= day), default=None)
         if rec is None:
             raise ValueError("нет курса на дату")
         return RateResult(rec[1], "cbr", rec[0])
@@ -111,14 +116,14 @@ def get_usd_rate(session: Session, d: date, default_rate: float) -> RateResult:
             float(default_rate),
             "default",
             None,
-            f"Курс ЦБ на {d:%d.%m.%Y} недоступен ({type(exc).__name__}); "
+            f"Курс ЦБ на {day:%d.%m.%Y} недоступен ({type(exc).__name__}); "
             f"использован курс по умолчанию {default_rate:g} ₽",
         )
 
 
-def cached_rate(session: Session, d: date, default_rate: float) -> float:
+def cached_rate(session: Session, day: date, default_rate: float) -> float:
     """Курс из кэша без обращения к сети: ближайший известный на дату или раньше."""
-    rec = session.scalar(select(FxRate).where(FxRate.date <= d).order_by(FxRate.date.desc()))
+    rec = session.scalar(select(FxRate).where(FxRate.date <= day).order_by(FxRate.date.desc()))
     return rec.rate if rec is not None else float(default_rate)
 
 
@@ -134,7 +139,12 @@ def current_usd_rate(session: Session, default_rate: float) -> RateResult:
     if res.source == "default":
         rec = session.scalar(select(FxRate).order_by(FxRate.date.desc()))
         if rec is not None:
-            res = RateResult(rec.rate, "cbr", rec.cbr_date, f"Нет связи с ЦБ — последний известный курс на {rec.date:%d.%m.%Y}")
+            res = RateResult(
+                rec.rate,
+                "cbr",
+                rec.cbr_date,
+                f"Нет связи с ЦБ — последний известный курс на {rec.date:%d.%m.%Y}",
+            )
     else:
         _current["usd"] = (_time.time(), res)
     return res

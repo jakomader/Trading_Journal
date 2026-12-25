@@ -1,4 +1,5 @@
 """Импорт книги Excel «Торговый журнал»: только вводимые столбцы, сопоставление по заголовкам."""
+
 from __future__ import annotations
 
 import html
@@ -14,8 +15,11 @@ from sqlalchemy.orm import Session
 
 from .. import calc, config
 from ..models import Account, CashFlow, Setup, Trade
-from . import fx, instruments as instruments_svc, media as media_svc, trades as trades_svc
+from . import fx
+from . import instruments as instruments_svc
+from . import media as media_svc
 from . import settings as settings_svc
+from . import trades as trades_svc
 from .parsing import (
     ParseError,
     is_blank,
@@ -27,8 +31,8 @@ from .parsing import (
     parse_grade,
     parse_number,
     parse_percent,
-    parse_tags,
     parse_result,
+    parse_tags,
     parse_time,
     row_hash,
     split_multi,
@@ -70,7 +74,10 @@ HEADER_ALIASES: dict[str, list[str]] = {
     "leverage": ["Плечо", "Leverage"],
 }
 FIELD_RU = {
-    "entry_at": "Дата", "instrument": "Инструмент", "direction": "Направление", "risk_pct": "Риск %",
+    "entry_at": "Дата",
+    "instrument": "Инструмент",
+    "direction": "Направление",
+    "risk_pct": "Риск %",
     "pnl": "Результат P&L",
 }
 REQUIRED = ("entry_at", "instrument", "direction")
@@ -106,7 +113,9 @@ def _find_sheet(wb) -> openpyxl.worksheet.worksheet.Worksheet:
         heads = {norm_header(c.value) for c in ws[1]}
         if {"дата", "инструмент"} <= heads or {"датавхода", "инструмент"} <= heads:
             return ws
-    raise ParseError(f"Не найден лист «{JOURNAL_SHEET}» или лист с заголовками «Дата» и «Инструмент» в строке 1")
+    raise ParseError(
+        f"Не найден лист «{JOURNAL_SHEET}» или лист с заголовками «Дата» и «Инструмент» в строке 1"
+    )
 
 
 def _label_params(wb) -> dict:
@@ -146,11 +155,20 @@ def _sheet_dicts(wb, name: str) -> list[dict]:
         return []
     ws = wb[name]
     heads = [norm_header(c.value) for c in ws[1]]
-    return [dict(zip(heads, r)) for r in ws.iter_rows(min_row=2, values_only=True) if any(v is not None for v in r)]
+    return [
+        dict(zip(heads, r))
+        for r in ws.iter_rows(min_row=2, values_only=True)
+        if any(v is not None for v in r)
+    ]
 
 
-STATUS_BY_RU = {"не начат": "not_started", "демо": "demo", "активен": "ongoing", "live": "live",
-                "ожидает выплату": "waiting_payment"}
+STATUS_BY_RU = {
+    "не начат": "not_started",
+    "демо": "demo",
+    "активен": "ongoing",
+    "live": "live",
+    "ожидает выплату": "waiting_payment",
+}
 FLOW_BY_RU = {"пополнение": "deposit", "вывод": "withdrawal", "выплата": "payout"}
 
 
@@ -160,9 +178,12 @@ def _account_meta(wb, name: str | None) -> dict:
     row = next((r for r in rows if name and str(r.get("счет") or "") == name), None)
     if row is None:
         return {}
-    meta = {"broker": row.get("брокер/проп"), "description": row.get("описание"),
-            "status": STATUS_BY_RU.get(str(row.get("статус") or "").lower()),
-            "near_ratio": row.get("близкоклимитуот")}
+    meta = {
+        "broker": row.get("брокер/проп"),
+        "description": row.get("описание"),
+        "status": STATUS_BY_RU.get(str(row.get("статус") or "").lower()),
+        "near_ratio": row.get("близкоклимитуот"),
+    }
     risks = {g: row.get(f"риск{g.lower()}") for g in ("A+", "A", "B+", "B")}
     if all(isinstance(v, (int, float)) for v in risks.values()):
         meta["grade_risk"] = {k: float(v) for k, v in risks.items()}
@@ -174,18 +195,20 @@ def _cash_flows(wb, name: str | None) -> list[dict]:
     rows = _sheet_dicts(wb, "Движения средств")
     names = {str(r.get("счет")) for r in rows}
     out = []
-    for r in rows:
-        if len(names) > 1 and str(r.get("счет")) != name:
+    for row in rows:
+        if len(names) > 1 and str(row.get("счет")) != name:
             continue
-        at, amount = r.get("дата"), r.get("сумма")
-        kind = FLOW_BY_RU.get(str(r.get("тип") or "").lower())
+        at, amount = row.get("дата"), row.get("сумма")
+        kind = FLOW_BY_RU.get(str(row.get("тип") or "").lower())
         if isinstance(at, datetime) and isinstance(amount, (int, float)) and kind:
-            out.append({"at": at, "amount": float(amount), "kind": kind, "comment": r.get("комментарий")})
+            out.append(
+                {"at": at, "amount": float(amount), "kind": kind, "comment": row.get("комментарий")}
+            )
     return out
 
 
 def _images(wb, ws) -> dict[int, list[tuple[str, bytes]]]:
-    """Картинки «поверх ячеек»: лист «Скрины» (G — вход, H — выход) и столбец скрина в журнале."""
+    """Картинки «поверх ячеек»: лист «Скрины» (G - вход, H - выход) и столбец скрина в журнале."""
     out: dict[int, list[tuple[str, bytes]]] = {}
 
     def collect(sheet, kind_by_col):
@@ -213,10 +236,10 @@ def parse_workbook(path: Path) -> ParsedBook:
     for idx, h in enumerate(headers):
         if is_blank(h):
             continue
-        f = ALIAS_INDEX.get(norm_header(h))
-        if f and f not in col_of:
-            col_of[f] = idx
-            columns[f] = str(h).replace("\n", " ")
+        field_name = ALIAS_INDEX.get(norm_header(h))
+        if field_name and field_name not in col_of:
+            col_of[field_name] = idx
+            columns[field_name] = str(h).replace("\n", " ")
         else:
             ignored.append(str(h).replace("\n", " "))
     missing = [FIELD_RU.get(f, f) for f in REQUIRED if f not in col_of]
@@ -231,79 +254,97 @@ def parse_workbook(path: Path) -> ParsedBook:
         get = lambda f: values[col_of[f]] if f in col_of and col_of[f] < len(values) else None  # noqa: E731
         if all(is_blank(get(f)) for f in ("entry_at", "instrument", "pnl")):
             continue
-        pr = ParsedRow(row=r_idx)
-        d = pr.data
+        parsed = ParsedRow(row=r_idx)
+        data = parsed.data
 
         def take(f, parser, *args):
             try:
                 return parser(get(f), *args) if f in col_of else None
             except ParseError as exc:
-                pr.errors.append(f"{columns.get(f, f)}: {exc}")
+                parsed.errors.append(f"{columns.get(f, f)}: {exc}")
                 return None
 
-        d["entry_at"] = take("entry_at", parse_datetime, "дату входа")
-        t = take("entry_time", parse_time)
-        if d["entry_at"] and t:
-            d["entry_at"] = datetime.combine(d["entry_at"].date(), t)
-        d["exit_at"] = take("exit_at", parse_datetime, "дату выхода")
-        t = take("exit_time", parse_time)
-        if d["exit_at"] and t:
-            d["exit_at"] = datetime.combine(d["exit_at"].date(), t)
+        data["entry_at"] = take("entry_at", parse_datetime, "дату входа")
+        time_value = take("entry_time", parse_time)
+        if data["entry_at"] and time_value:
+            data["entry_at"] = datetime.combine(data["entry_at"].date(), time_value)
+        data["exit_at"] = take("exit_at", parse_datetime, "дату выхода")
+        time_value = take("exit_time", parse_time)
+        if data["exit_at"] and time_value:
+            data["exit_at"] = datetime.combine(data["exit_at"].date(), time_value)
         inst = get("instrument")
-        d["instrument"] = str(inst).strip().upper() if not is_blank(inst) else None
-        d["direction"] = take("direction", parse_direction)
-        d["setup"] = str(get("setup")).strip() if not is_blank(get("setup")) else None
-        d["grade"] = take("grade", parse_grade)
-        d["currency"] = take("currency", parse_currency) or "RUB"
-        d["fx_rate_manual"] = take("fx_rate_manual", parse_number)
-        d["risk_pct"] = take("risk_pct", parse_percent)
-        for f in ("entry_price", "exit_price", "stop_loss", "volume", "pnl", "commission"):
-            d[f] = take(f, parse_number)
-        d["plan_followed"] = take("plan_followed", parse_bool)
-        st = take("status", parse_result)
-        d["status"] = st[0] if st else "closed"
-        d["result_r"] = take("result_r", parse_number)
-        d["timeframe"] = str(get("timeframe")).strip() if not is_blank(get("timeframe")) else None
-        d["style"] = str(get("style")).strip() if not is_blank(get("style")) else None
-        d["executions"] = split_multi(get("executions"))
-        rv = get("review")
-        d["review"] = str(rv) if not is_blank(rv) else None
-        d["leverage"] = take("leverage", parse_number)
+        data["instrument"] = str(inst).strip().upper() if not is_blank(inst) else None
+        data["direction"] = take("direction", parse_direction)
+        data["setup"] = str(get("setup")).strip() if not is_blank(get("setup")) else None
+        data["grade"] = take("grade", parse_grade)
+        data["currency"] = take("currency", parse_currency) or "RUB"
+        data["fx_rate_manual"] = take("fx_rate_manual", parse_number)
+        data["risk_pct"] = take("risk_pct", parse_percent)
+        for field_name in ("entry_price", "exit_price", "stop_loss", "volume", "pnl", "commission"):
+            data[field_name] = take(field_name, parse_number)
+        data["plan_followed"] = take("plan_followed", parse_bool)
+        status = take("status", parse_result)
+        data["status"] = status[0] if status else "closed"
+        data["result_r"] = take("result_r", parse_number)
+        data["timeframe"] = (
+            str(get("timeframe")).strip() if not is_blank(get("timeframe")) else None
+        )
+        data["style"] = str(get("style")).strip() if not is_blank(get("style")) else None
+        data["executions"] = split_multi(get("executions"))
+        review = get("review")
+        data["review"] = str(review) if not is_blank(review) else None
+        data["leverage"] = take("leverage", parse_number)
         ex = get("exchange")
-        d["exchange"] = str(ex).strip() if not is_blank(ex) else None
-        d["comment"] = str(get("comment")).strip() if not is_blank(get("comment")) else None
-        d["tags"] = parse_tags(get("tags"))
+        data["exchange"] = str(ex).strip() if not is_blank(ex) else None
+        data["comment"] = str(get("comment")).strip() if not is_blank(get("comment")) else None
+        data["tags"] = parse_tags(get("tags"))
         url = get("screenshot_url")
-        d["screenshot_url"] = str(url).strip() if not is_blank(url) and str(url).startswith("http") else None
+        data["screenshot_url"] = (
+            str(url).strip() if not is_blank(url) and str(url).startswith("http") else None
+        )
 
-        for f in REQUIRED:
-            if d.get(f) in (None, "") and not any(e.startswith(columns.get(f, f)) for e in pr.errors):
-                pr.errors.append(f"{FIELD_RU.get(f, f)}: пусто")
-        if d["status"] == "closed" and d.get("pnl") is None and d.get("result_r") is None \
-                and not any(e.startswith(columns.get("pnl", "pnl")) for e in pr.errors):
-            pr.errors.append("Результат P&L: пусто")
-        if d.get("pnl") is None:
-            d["pnl"] = 0.0
-        if d.get("risk_pct") is None:
-            d["risk_pct"] = 0.0
-            pr.warnings.append("Риск % не указан — R будет 0")
-        if d.get("commission") is None:
-            d["commission"] = 0.0
-        if d["currency"] in calc.USD_LIKE and not d["fx_rate_manual"] and default_rate:
-            d["file_default_rate"] = default_rate
-        if not pr.errors:
-            base = row_hash(d, 0)
-            pr.hash = row_hash(d, seen[base])  # одинаковые строки в файле различаем порядковым номером
+        for field_name in REQUIRED:
+            if data.get(field_name) in (None, "") and not any(
+                e.startswith(columns.get(field_name, field_name)) for e in parsed.errors
+            ):
+                parsed.errors.append(f"{FIELD_RU.get(field_name, field_name)}: пусто")
+        if (
+            data["status"] == "closed"
+            and data.get("pnl") is None
+            and data.get("result_r") is None
+            and not any(e.startswith(columns.get("pnl", "pnl")) for e in parsed.errors)
+        ):
+            parsed.errors.append("Результат P&L: пусто")
+        if data.get("pnl") is None:
+            data["pnl"] = 0.0
+        if data.get("risk_pct") is None:
+            data["risk_pct"] = 0.0
+            parsed.warnings.append("Риск % не указан — R будет 0")
+        if data.get("commission") is None:
+            data["commission"] = 0.0
+        if data["currency"] in calc.USD_LIKE and not data["fx_rate_manual"] and default_rate:
+            data["file_default_rate"] = default_rate
+        if not parsed.errors:
+            base = row_hash(data, 0)
+            parsed.hash = row_hash(
+                data, seen[base]
+            )  # одинаковые строки в файле различаем порядковым номером
             seen[base] += 1
-        rows.append(pr)
+        rows.append(parsed)
     name = params.get("account_name")
-    return ParsedBook(rows, columns, ignored, params, _images(wb, ws), ws.title, _account_meta(wb, name),
-                      _cash_flows(wb, name))
+    return ParsedBook(
+        rows,
+        columns,
+        ignored,
+        params,
+        _images(wb, ws),
+        ws.title,
+        _account_meta(wb, name),
+        _cash_flows(wb, name),
+    )
 
 
-# ---------------------------------------------------------------------------
 # Предпросмотр и запись
-# ---------------------------------------------------------------------------
 
 
 def tmp_path(token: str) -> Path:
@@ -320,22 +361,22 @@ def save_upload(data: bytes) -> str:
 
 
 def existing_hashes(session: Session, account_id: int | None) -> set[str]:
-    q = select(Trade.import_hash).where(Trade.import_hash.is_not(None))
+    query = select(Trade.import_hash).where(Trade.import_hash.is_not(None))
     if account_id:
-        q = q.where(Trade.account_id == account_id)
-    return set(session.scalars(q))
+        query = query.where(Trade.account_id == account_id)
+    return set(session.scalars(query))
 
 
-def _jsonable(d: dict) -> dict:
-    return {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in d.items()}
+def _jsonable(data: dict) -> dict:
+    return {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in data.items()}
 
 
 def preview(session: Session, token: str, account_id: int | None = None) -> dict:
     book = parse_workbook(tmp_path(token))
     hashes = existing_hashes(session, account_id)
-    for r in book.rows:
-        r.duplicate = bool(r.hash and r.hash in hashes)
-    ok = [r for r in book.rows if not r.errors]
+    for row in book.rows:
+        row.duplicate = bool(row.hash and row.hash in hashes)
+    valid_rows = [r for r in book.rows if not r.errors]
     return {
         "token": token,
         "sheet": book.sheet,
@@ -343,13 +384,18 @@ def preview(session: Session, token: str, account_id: int | None = None) -> dict
         "ignored_columns": book.ignored,
         "params": book.params,
         "total": len(book.rows),
-        "valid": len(ok),
+        "valid": len(valid_rows),
         "duplicates": sum(1 for r in book.rows if r.duplicate),
         "errors": sum(1 for r in book.rows if r.errors),
         "images": sum(len(v) for v in book.images.values()),
         "rows": [
-            {"row": r.row, "data": _jsonable(r.data), "errors": r.errors, "warnings": r.warnings,
-             "duplicate": r.duplicate}
+            {
+                "row": r.row,
+                "data": _jsonable(r.data),
+                "errors": r.errors,
+                "warnings": r.warnings,
+                "duplicate": r.duplicate,
+            }
             for r in book.rows
         ],
     }
@@ -359,28 +405,39 @@ def commit(session: Session, opts) -> dict:
     """opts: schemas.ImportCommitIn."""
     path = tmp_path(opts.token)
     book = parse_workbook(path)
-    p = book.params
+    params = book.params
     created_account = False
     if opts.account_id:
         account = trades_svc.get_account(session, opts.account_id)
         if opts.apply_settings:
-            for k in ("initial_deposit", "limit_day", "limit_week", "limit_quarter", "goal_week", "goal_year"):
-                if k in p:
-                    setattr(account, k, p[k])
+            for k in (
+                "initial_deposit",
+                "limit_day",
+                "limit_week",
+                "limit_quarter",
+                "goal_week",
+                "goal_year",
+            ):
+                if k in params:
+                    setattr(account, k, params[k])
     else:
-        name = (opts.account_name or "").strip() or p.get("account_name") or f"Excel-журнал {date.today():%d.%m.%Y}"
+        name = (
+            (opts.account_name or "").strip()
+            or params.get("account_name")
+            or f"Excel-журнал {date.today():%d.%m.%Y}"
+        )
         if session.scalar(select(Account).where(Account.name == name)):
             name = f"{name} ({uuid.uuid4().hex[:4]})"
         defaults = settings_svc.ACCOUNT_DEFAULTS
         account = Account(
             name=name,
-            base_currency=p.get("base_currency", "RUB"),
-            initial_deposit=p.get("initial_deposit", defaults["initial_deposit"]),
-            limit_day=p.get("limit_day", defaults["limit_day"]),
-            limit_week=p.get("limit_week", defaults["limit_week"]),
-            limit_quarter=p.get("limit_quarter", defaults["limit_quarter"]),
-            goal_week=p.get("goal_week", defaults["goal_week"]),
-            goal_year=p.get("goal_year", defaults["goal_year"]),
+            base_currency=params.get("base_currency", "RUB"),
+            initial_deposit=params.get("initial_deposit", defaults["initial_deposit"]),
+            limit_day=params.get("limit_day", defaults["limit_day"]),
+            limit_week=params.get("limit_week", defaults["limit_week"]),
+            limit_quarter=params.get("limit_quarter", defaults["limit_quarter"]),
+            goal_week=params.get("goal_week", defaults["goal_week"]),
+            goal_year=params.get("goal_year", defaults["goal_year"]),
             grade_risk=dict(defaults["grade_risk"]),
             near_ratio=defaults["near_ratio"],
         )
@@ -389,15 +446,23 @@ def commit(session: Session, opts) -> dict:
         session.add(account)
         session.flush()
         created_account = True
-    if opts.apply_settings and "default_usd_rate" in p:
-        settings_svc.update(session, {"default_usd_rate": p["default_usd_rate"]})
+    if opts.apply_settings and "default_usd_rate" in params:
+        settings_svc.update(session, {"default_usd_rate": params["default_usd_rate"]})
 
     flows_added = 0
     known = {(f.at, round(f.amount, 6)) for f in account.cash_flows}
-    for f in book.cash_flows:
-        if (f["at"], round(f["amount"], 6)) not in known:
-            session.add(CashFlow(account=account, at=f["at"], amount=f["amount"], kind=f["kind"], comment=f["comment"]))
-            known.add((f["at"], round(f["amount"], 6)))
+    for flow in book.cash_flows:
+        if (flow["at"], round(flow["amount"], 6)) not in known:
+            session.add(
+                CashFlow(
+                    account=account,
+                    at=flow["at"],
+                    amount=flow["amount"],
+                    kind=flow["kind"],
+                    comment=flow["comment"],
+                )
+            )
+            known.add((flow["at"], round(flow["amount"], 6)))
             flows_added += 1
     hashes = existing_hashes(session, account.id)
     valid = [r for r in book.rows if not r.errors]
@@ -406,8 +471,13 @@ def commit(session: Session, opts) -> dict:
 
     # Курсы ЦБ одним запросом на весь диапазон
     fx_warning = None
-    need_cbr = [r for r in to_import if calc.needs_usd_rub(r.data["currency"], account.base_currency)
-                and not r.data.get("fx_rate_manual") and not (opts.blank_rate == "default" and r.data.get("file_default_rate"))]
+    need_cbr = [
+        r
+        for r in to_import
+        if calc.needs_usd_rub(r.data["currency"], account.base_currency)
+        and not r.data.get("fx_rate_manual")
+        and not (opts.blank_rate == "default" and r.data.get("file_default_rate"))
+    ]
     if need_cbr:
         days = [r.data["entry_at"].date() for r in need_cbr]
         try:
@@ -416,13 +486,18 @@ def commit(session: Session, opts) -> dict:
             fx_warning = f"Курсы ЦБ не загружены ({type(exc).__name__}) — для USD-сделок без курса взят курс по умолчанию"
 
     # Инструменты: дополняем данными TradingView (биржа, тип, логотип), если есть сеть
-    symbols = sorted({(r.data["instrument"], r.data.get("exchange")) for r in to_import}, key=lambda x: (x[0], x[1] or ""))
+    symbols = sorted(
+        {(r.data["instrument"], r.data.get("exchange")) for r in to_import},
+        key=lambda x: (x[0], x[1] or ""),
+    )
     inst_cache = {}
     for sym, exch in symbols:
         inst = trades_svc.get_or_create_instrument(session, sym, exch, source="import")
         if not inst.logo_id:
             try:
-                found = [x for x in instruments_svc.tv_search(sym, timeout=3.0) if x["symbol"] == sym]
+                found = [
+                    x for x in instruments_svc.tv_search(sym, timeout=3.0) if x["symbol"] == sym
+                ]
                 if found:
                     meta = found[0]
                     for k in ("description", "type", "currency", "logo_id", "country"):
@@ -434,63 +509,83 @@ def commit(session: Session, opts) -> dict:
 
     errors = [{"row": r.row, "errors": r.errors} for r in book.rows if r.errors]
     imported, warnings, media_count = 0, [], 0
-    for r in to_import:
-        d = r.data
-        t = Trade(
+    for row in to_import:
+        values = row.data
+        trade = Trade(
             account=account,
-            entry_at=d["entry_at"],
-            exit_at=d.get("exit_at"),
-            instrument=inst_cache[(d["instrument"], d.get("exchange"))],
-            direction=d["direction"],
-            setup=trades_svc.get_or_create(session, Setup, d["setup"]) if d.get("setup") else None,
-            grade=d.get("grade"),
-            currency=d["currency"],
-            fx_rate_manual=d.get("fx_rate_manual"),
-            risk_pct=d["risk_pct"],
-            entry_price=d.get("entry_price"),
-            exit_price=d.get("exit_price"),
-            stop_loss=d.get("stop_loss"),
-            volume=d.get("volume"),
-            leverage=d.get("leverage"),
-            pnl=d["pnl"],
-            commission=d.get("commission") or 0.0,
-            plan_followed=d.get("plan_followed"),
-            comment=d.get("comment"),
+            entry_at=values["entry_at"],
+            exit_at=values.get("exit_at"),
+            instrument=inst_cache[(values["instrument"], values.get("exchange"))],
+            direction=values["direction"],
+            setup=trades_svc.get_or_create(session, Setup, values["setup"])
+            if values.get("setup")
+            else None,
+            grade=values.get("grade"),
+            currency=values["currency"],
+            fx_rate_manual=values.get("fx_rate_manual"),
+            risk_pct=values["risk_pct"],
+            entry_price=values.get("entry_price"),
+            exit_price=values.get("exit_price"),
+            stop_loss=values.get("stop_loss"),
+            volume=values.get("volume"),
+            leverage=values.get("leverage"),
+            pnl=values["pnl"],
+            commission=values.get("commission") or 0.0,
+            plan_followed=values.get("plan_followed"),
+            comment=values.get("comment"),
             source="excel",
-            import_hash=r.hash,
-            status=d.get("status") or "closed",
-            result_r=d.get("result_r"),
-            timeframe=trades_svc.get_attr(session, "timeframe", d["timeframe"]) if d.get("timeframe") else None,
-            style=trades_svc.get_attr(session, "style", d["style"]) if d.get("style") else None,
+            import_hash=row.hash,
+            status=values.get("status") or "closed",
+            result_r=values.get("result_r"),
+            timeframe=trades_svc.get_attr(session, "timeframe", values["timeframe"])
+            if values.get("timeframe")
+            else None,
+            style=trades_svc.get_attr(session, "style", values["style"])
+            if values.get("style")
+            else None,
         )
-        t.executions = [trades_svc.get_attr(session, "execution", x) for x in d.get("executions") or []]
-        if d.get("review"):
-            t.review_text = d["review"]
-            t.review_html = "".join(f"<p>{html.escape(line)}</p>" for line in d["review"].splitlines() if line.strip())
-        t.tags = trades_svc.tags_by_names(session, d.get("tags") or [])
+        trade.executions = [
+            trades_svc.get_attr(session, "execution", x) for x in values.get("executions") or []
+        ]
+        if values.get("review"):
+            trade.review_text = values["review"]
+            trade.review_html = "".join(
+                f"<p>{html.escape(line)}</p>"
+                for line in values["review"].splitlines()
+                if line.strip()
+            )
+        trade.tags = trades_svc.tags_by_names(session, values.get("tags") or [])
         from_default = False
-        if opts.blank_rate == "default" and d.get("file_default_rate") and not d.get("fx_rate_manual"):
-            t.fx_rate_manual = d["file_default_rate"]
+        if (
+            opts.blank_rate == "default"
+            and values.get("file_default_rate")
+            and not values.get("fx_rate_manual")
+        ):
+            trade.fx_rate_manual = values["file_default_rate"]
             from_default = True
-        w = trades_svc.resolve_fx(session, t, account, default_rate)
+        w = trades_svc.resolve_fx(session, trade, account, default_rate)
         if from_default:
-            t.fx_source = "default"
+            trade.fx_source = "default"
         if w and not fx_warning:
-            warnings.extend(f"Строка {r.row}: {x}" for x in w)
-        session.add(t)
+            warnings.extend(f"Строка {row.row}: {x}" for x in w)
+        session.add(trade)
         session.flush()
-        if d.get("screenshot_url"):
+        if values.get("screenshot_url"):
             if opts.fetch_previews:
-                media_svc.add_link(session, d["screenshot_url"], trade_id=t.id, kind="entry")
+                media_svc.add_link(
+                    session, values["screenshot_url"], trade_id=trade.id, kind="entry"
+                )
             else:
-                media_svc.add_link_only(session, d["screenshot_url"], trade_id=t.id, kind="entry")
+                media_svc.add_link_only(
+                    session, values["screenshot_url"], trade_id=trade.id, kind="entry"
+                )
             media_count += 1
-        for kind, data in book.images.get(r.row, []):
+        for kind, data in book.images.get(row.row, []):
             try:
-                media_svc.add_image(session, data, trade_id=t.id, kind=kind)
+                media_svc.add_image(session, data, trade_id=trade.id, kind=kind)
                 media_count += 1
             except media_svc.MediaError as exc:
-                warnings.append(f"Строка {r.row}: картинка не сохранена ({exc})")
+                warnings.append(f"Строка {row.row}: картинка не сохранена ({exc})")
         imported += 1
     session.commit()
     path.unlink(missing_ok=True)
@@ -515,4 +610,3 @@ def import_file(session: Session, path: Path, **opts) -> dict:
 
     token = save_upload(Path(path).read_bytes())
     return commit(session, ImportCommitIn(token=token, **opts))
-

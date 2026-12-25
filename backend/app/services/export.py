@@ -1,8 +1,9 @@
 """Данные и листы выгрузки.
 
-Листы исходной книги заполняет services/report.py по шаблону; здесь — значения строк журнала и периодов,
+Листы исходной книги заполняет services/report.py по шаблону; здесь - значения строк журнала и периодов,
 дополнительные листы (разбивки, графики, счета, движения средств, заметки, справочники, курсы ЦБ) и CSV.
 """
+
 from __future__ import annotations
 
 import csv
@@ -24,9 +25,10 @@ from sqlalchemy.orm import Session
 
 from .. import calc, config
 from ..models import FxRate, Instrument, Note, NoteTemplate, Setup, Tag, TradeAttr
-from . import settings as settings_svc, trades as trades_svc
+from . import settings as settings_svc
+from . import trades as trades_svc
 
-# --- Оформление (как в исходной книге) -----------------------------------------------------
+# Оформление (как в исходной книге)
 
 HEAD_FILL = PatternFill("solid", fgColor="1F4E78")
 HEAD_FONT = Font(bold=True, color="FFFFFF")
@@ -50,10 +52,29 @@ R_FMT = '0.00" R"'
 
 DIRECTION_RU = {"long": "Лонг", "short": "Шорт"}
 TRADE_STATUS_RU = {"closed": "Закрыта", "open": "Открыта", "missed": "Пропущена"}
-LIMIT_RU = {calc.STATUS_OK: "✅ В норме", calc.STATUS_NEAR: "⚠ Близко к лимиту", calc.STATUS_STOP: "⛔ Превышен — стоп"}
-GOAL_RU = {calc.GOAL_ABOVE: "✓ Выше цели", calc.GOAL_NEAR: "≈ Около цели", calc.GOAL_BELOW: "↓ Ниже цели"}
-FX_SOURCE_RU = {"fixed": "без пересчёта", "manual": "вручную", "cbr": "ЦБ РФ", "default": "по умолчанию"}
-KIND_RU = {"entry": "Вход", "exit": "Выход", "htf": "Старший ТФ", "other": "Другое", "note": "Заметка"}
+LIMIT_RU = {
+    calc.STATUS_OK: "✅ В норме",
+    calc.STATUS_NEAR: "⚠ Близко к лимиту",
+    calc.STATUS_STOP: "⛔ Превышен — стоп",
+}
+GOAL_RU = {
+    calc.GOAL_ABOVE: "✓ Выше цели",
+    calc.GOAL_NEAR: "≈ Около цели",
+    calc.GOAL_BELOW: "↓ Ниже цели",
+}
+FX_SOURCE_RU = {
+    "fixed": "без пересчёта",
+    "manual": "вручную",
+    "cbr": "ЦБ РФ",
+    "default": "по умолчанию",
+}
+KIND_RU = {
+    "entry": "Вход",
+    "exit": "Выход",
+    "htf": "Старший ТФ",
+    "other": "Другое",
+    "note": "Заметка",
+}
 FLOW_RU = {"deposit": "Пополнение", "withdrawal": "Вывод", "payout": "Выплата"}
 
 IMG_MAX_SIDE = 1400  # разрешение картинки внутри книги (при открытии можно увеличить)
@@ -103,25 +124,32 @@ class Ctx:
         return text.replace("₽", self.sign)
 
 
-# --- Помощники записи ------------------------------------------------------------------------
+# Помощники записи
 
 
 def header_row(ws: Worksheet, titles: list[str], row: int = 1, height: float = 45) -> None:
     for j, title in enumerate(titles, start=1):
-        c = ws.cell(row=row, column=j, value=title)
-        c.fill, c.font, c.alignment = HEAD_FILL, HEAD_FONT, WRAP
+        cell = ws.cell(row=row, column=j, value=title)
+        cell.fill, cell.font, cell.alignment = HEAD_FILL, HEAD_FONT, WRAP
     ws.row_dimensions[row].height = height
 
 
-def write_table(ws: Worksheet, titles: list[str], data: list[list], fmts: list[str | None] | None = None,
-                start_row: int = 1, widths: list[float] | None = None, filter_: bool = True) -> int:
+def write_table(
+    ws: Worksheet,
+    titles: list[str],
+    data: list[list],
+    fmts: list[str | None] | None = None,
+    start_row: int = 1,
+    widths: list[float] | None = None,
+    filter_: bool = True,
+) -> int:
     """Таблица с шапкой; возвращает номер последней строки."""
     header_row(ws, titles, start_row, 45 if any("\n" in t for t in titles) else 30)
     for i, values in enumerate(data, start=start_row + 1):
         for j, v in enumerate(values, start=1):
-            c = ws.cell(row=i, column=j, value=v)
+            cell = ws.cell(row=i, column=j, value=v)
             if fmts and j <= len(fmts) and fmts[j - 1] and v is not None and not isinstance(v, str):
-                c.number_format = fmts[j - 1]
+                cell.number_format = fmts[j - 1]
     last = start_row + len(data)
     if start_row == 1:
         ws.freeze_panes = "B2"
@@ -136,15 +164,25 @@ def write_table(ws: Worksheet, titles: list[str], data: list[list], fmts: list[s
 
 
 def pnl_colors(ws: Worksheet, rng: str) -> None:
-    ws.conditional_formatting.add(rng, CellIsRule(operator="greaterThan", formula=["0"], font=Font(color="0B7D0B")))
-    ws.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=["0"], font=Font(color="C52F2F")))
+    ws.conditional_formatting.add(
+        rng, CellIsRule(operator="greaterThan", formula=["0"], font=Font(color="0B7D0B"))
+    )
+    ws.conditional_formatting.add(
+        rng, CellIsRule(operator="lessThan", formula=["0"], font=Font(color="C52F2F"))
+    )
 
 
 def status_colors(ws: Worksheet, rng: str) -> None:
     first = rng.split(":")[0]
-    ws.conditional_formatting.add(rng, FormulaRule(formula=[f'ISNUMBER(SEARCH("⛔",{first}))'], fill=NEG_FILL))
-    ws.conditional_formatting.add(rng, FormulaRule(formula=[f'ISNUMBER(SEARCH("⚠",{first}))'], fill=WARN_FILL))
-    ws.conditional_formatting.add(rng, FormulaRule(formula=[f'ISNUMBER(SEARCH("✅",{first}))'], fill=POS_FILL))
+    ws.conditional_formatting.add(
+        rng, FormulaRule(formula=[f'ISNUMBER(SEARCH("⛔",{first}))'], fill=NEG_FILL)
+    )
+    ws.conditional_formatting.add(
+        rng, FormulaRule(formula=[f'ISNUMBER(SEARCH("⚠",{first}))'], fill=WARN_FILL)
+    )
+    ws.conditional_formatting.add(
+        rng, FormulaRule(formula=[f'ISNUMBER(SEARCH("✅",{first}))'], fill=POS_FILL)
+    )
 
 
 def section(ws: Worksheet, row: int, title: str) -> int:
@@ -152,13 +190,15 @@ def section(ws: Worksheet, row: int, title: str) -> int:
     return row + 1
 
 
-def kv(ws: Worksheet, row: int, label: str, value, fmt: str | None = None, input_: bool = False) -> int:
+def kv(
+    ws: Worksheet, row: int, label: str, value, fmt: str | None = None, input_: bool = False
+) -> int:
     ws.cell(row=row, column=1, value=label)
-    c = ws.cell(row=row, column=2, value=value)
+    cell = ws.cell(row=row, column=2, value=value)
     if fmt and value is not None and not isinstance(value, str):
-        c.number_format = fmt
+        cell.number_format = fmt
     if input_:
-        c.font = INPUT_FONT
+        cell.font = INPUT_FONT
     return row + 1
 
 
@@ -169,28 +209,83 @@ def _plan(v: bool | None) -> str | None:
 def _sheet_cell_text(text: str | None, limit: int = 32000) -> str | None:
     if text is None:
         return None
-    return text if len(text) <= limit else text[:limit] + "… (обрезано, полный текст — в приложении)"
+    return (
+        text if len(text) <= limit else text[:limit] + "… (обрезано, полный текст — в приложении)"
+    )
 
 
-# --- Журнал сделок ------------------------------------------------------------------------------
+# Журнал сделок
 
 # Исходные 42 столбца листа «Журнал сделок» + дополнительные поля приложения.
 JOURNAL_BASE = [
-    "№", "Дата", "День недели", "Инструмент", "Направление", "Сетап", "Валюта\nсделки", "Курс USD/RUB\n(для USD)",
-    "Курс\nрасчёта", "Депозит до\nсделки, ₽", "Риск, %\nот депозита", "Риск в\nденьгах, ₽", "Риск в валюте\nсделки",
-    "Цена\nвхода", "Цена\nвыхода", "Стоп-\nлосс", "Объём\nпозиции", "Результат P&L\n(в валюте сделки)",
-    "Комиссия\n(в валюте сделки)", "Чистый P&L\n(в валюте сделки)", "Чистый\nP&L, ₽", "R-мульти-\nпликатор",
-    "Доходность\nсделки, %", "Депозит после\nсделки, ₽", "Итог", "Соблюдение\nплана", "Комментарий",
-    "Скрин графика\n(картинка в ячейке)", "Ссылка на скрин\n(TradingView / файл)", "Скрины\nвход/выход",
-    "Пик\nбаланса, ₽", "Просадка\nот пика, %", "Серия\nпобед", "Серия\nпоражений", "P&L дня\n(накоп.), ₽",
-    "Результат\nдня, %", "P&L недели\n(накоп.), ₽", "Результат\nнедели, %", "P&L квартала\n(накоп.), ₽",
-    "Результат\nквартала, %", "Лимиты после\nсделки", "Сделка при\nпревышенном\nлимите?",
+    "№",
+    "Дата",
+    "День недели",
+    "Инструмент",
+    "Направление",
+    "Сетап",
+    "Валюта\nсделки",
+    "Курс USD/RUB\n(для USD)",
+    "Курс\nрасчёта",
+    "Депозит до\nсделки, ₽",
+    "Риск, %\nот депозита",
+    "Риск в\nденьгах, ₽",
+    "Риск в валюте\nсделки",
+    "Цена\nвхода",
+    "Цена\nвыхода",
+    "Стоп-\nлосс",
+    "Объём\nпозиции",
+    "Результат P&L\n(в валюте сделки)",
+    "Комиссия\n(в валюте сделки)",
+    "Чистый P&L\n(в валюте сделки)",
+    "Чистый\nP&L, ₽",
+    "R-мульти-\nпликатор",
+    "Доходность\nсделки, %",
+    "Депозит после\nсделки, ₽",
+    "Итог",
+    "Соблюдение\nплана",
+    "Комментарий",
+    "Скрин графика\n(картинка в ячейке)",
+    "Ссылка на скрин\n(TradingView / файл)",
+    "Скрины\nвход/выход",
+    "Пик\nбаланса, ₽",
+    "Просадка\nот пика, %",
+    "Серия\nпобед",
+    "Серия\nпоражений",
+    "P&L дня\n(накоп.), ₽",
+    "Результат\nдня, %",
+    "P&L недели\n(накоп.), ₽",
+    "Результат\nнедели, %",
+    "P&L квартала\n(накоп.), ₽",
+    "Результат\nквартала, %",
+    "Лимиты после\nсделки",
+    "Сделка при\nпревышенном\nлимите?",
 ]
 JOURNAL_EXTRA = [
-    "Время входа", "Дата и время выхода", "Длительность,\nмин", "Счёт", "Биржа", "Описание\nинструмента",
-    "Тип\nинструмента", "Плечо", "Оценка", "Риск по\nоценке", "Статус", "Результат в R", "Упущенный R\n(пропущенные)",
-    "Таймфрейм входа", "Стиль", "Модели входа", "Теги", "Источник\nкурса", "Копия\nсделки №", "Копии на счетах",
-    "Связанные заметки", "Разбор сделки", "Скриншоты (ссылки)", "ID",
+    "Время входа",
+    "Дата и время выхода",
+    "Длительность,\nмин",
+    "Счёт",
+    "Биржа",
+    "Описание\nинструмента",
+    "Тип\nинструмента",
+    "Плечо",
+    "Оценка",
+    "Риск по\nоценке",
+    "Статус",
+    "Результат в R",
+    "Упущенный R\n(пропущенные)",
+    "Таймфрейм входа",
+    "Стиль",
+    "Модели входа",
+    "Теги",
+    "Источник\nкурса",
+    "Копия\nсделки №",
+    "Копии на счетах",
+    "Связанные заметки",
+    "Разбор сделки",
+    "Скриншоты (ссылки)",
+    "ID",
 ]
 
 
@@ -199,78 +294,92 @@ def journal_items(ctx: Ctx) -> list[tuple[calc.TradeIn, calc.Row | None]]:
     return [(r.trade, r) for r in ctx.rows] + [(t, None) for t in ctx.others]
 
 
-def journal_values(ctx: Ctx, t: calc.TradeIn, r: calc.Row | None, excel_row: int | None) -> list:
-    m = ctx.ledger.trades[t.id]
+def journal_values(
+    ctx: Ctx, trade: calc.TradeIn, row: calc.Row | None, excel_row: int | None
+) -> list:
+    m = ctx.ledger.trades[trade.id]
     inst = m.instrument
     shots = [x for x in m.media if x.file_path]
     links = [x.source_url or media_url(x.file_path) for x in m.media if x.source_url or x.file_path]
-    # Внешняя ссылка без превью (картинки лежат на листе «Скрины», их ссылки — в «Скриншоты (ссылки)»)
+    # Внешняя ссылка без превью (картинки лежат на листе «Скрины», их ссылки - в «Скриншоты (ссылки)»)
     first_link = next((x.source_url for x in m.media if x.link_only and x.source_url), None)
     r_input = m.result_r
-    if r is not None:
-        pnl_ccy = r.net_pnl + (m.commission or 0) if r_input is None else r.net_pnl
+    if row is not None:
+        pnl_ccy = row.net_pnl + (m.commission or 0) if r_input is None else row.net_pnl
         commission = (m.commission or 0) if r_input is None else 0
     else:
         pnl_ccy, commission = (m.pnl, m.commission or 0)
     acc_s = settings_svc.calc_settings(m.account)
     base = [
-        r.seq if r else None,
-        t.entry_at.date(),
-        calc.WEEKDAYS_RU[t.entry_at.weekday()],
+        row.seq if row else None,
+        trade.entry_at.date(),
+        calc.WEEKDAYS_RU[trade.entry_at.weekday()],
         inst.symbol if inst else None,
-        DIRECTION_RU.get(t.direction, t.direction),
-        t.setup,
-        t.currency,
+        DIRECTION_RU.get(trade.direction, trade.direction),
+        trade.setup,
+        trade.currency,
         m.usd_rub,
-        t.fx_rate,
-        r.deposit_before if r else None,
-        t.risk_pct,
-        r.risk_base if r else None,
-        r.risk_ccy if r else None,
-        m.entry_price, m.exit_price, m.stop_loss, m.volume,
-        pnl_ccy, commission,
-        r.net_pnl if r else None,
-        r.net_base if r else None,
-        r.r if r else None,
-        r.ret if r else None,
-        r.deposit_after if r else None,
-        calc.OUTCOME_RU[r.outcome] if r else TRADE_STATUS_RU[t.status],
-        _plan(t.plan_followed),
+        trade.fx_rate,
+        row.deposit_before if row else None,
+        trade.risk_pct,
+        row.risk_base if row else None,
+        row.risk_ccy if row else None,
+        m.entry_price,
+        m.exit_price,
+        m.stop_loss,
+        m.volume,
+        pnl_ccy,
+        commission,
+        row.net_pnl if row else None,
+        row.net_base if row else None,
+        row.r if row else None,
+        row.ret if row else None,
+        row.deposit_after if row else None,
+        calc.OUTCOME_RU[row.outcome] if row else TRADE_STATUS_RU[trade.status],
+        _plan(trade.plan_followed),
         m.comment,
         f"📷 {len(shots)} шт." if shots else None,
         first_link,
         "📷 Открыть" if excel_row and (shots or links) else None,
-        r.peak if r else None,
-        r.drawdown if r else None,
-        r.win_streak if r else None,
-        r.loss_streak if r else None,
-        r.day_pnl if r else None,
-        r.day_ret if r else None,
-        r.week_pnl if r else None,
-        r.week_ret if r else None,
-        r.quarter_pnl if r else None,
-        r.quarter_ret if r else None,
-        ("✅ OK" if not r.limits_after else "⛔ СТОП: " + " ".join(calc.PERIOD_RU[k] for k in r.limits_after)) if r else None,
-        ("⛔ Да" if r.violation else "Нет") if r else None,
+        row.peak if row else None,
+        row.drawdown if row else None,
+        row.win_streak if row else None,
+        row.loss_streak if row else None,
+        row.day_pnl if row else None,
+        row.day_ret if row else None,
+        row.week_pnl if row else None,
+        row.week_ret if row else None,
+        row.quarter_pnl if row else None,
+        row.quarter_ret if row else None,
+        (
+            "✅ OK"
+            if not row.limits_after
+            else "⛔ СТОП: " + " ".join(calc.PERIOD_RU[k] for k in row.limits_after)
+        )
+        if row
+        else None,
+        ("⛔ Да" if row.violation else "Нет") if row else None,
     ]
     extra = [
-        t.entry_at.strftime("%H:%M"),
-        t.exit_at,
-        round(t.duration_min) if t.duration_min is not None else None,
+        trade.entry_at.strftime("%H:%M"),
+        trade.exit_at,
+        round(trade.duration_min) if trade.duration_min is not None else None,
         m.account.name,
         inst.exchange if inst else None,
         inst.description if inst else None,
         inst.type if inst else None,
         m.leverage,
-        t.grade,
-        acc_s.grade_risk.get(t.grade) if t.grade else None,
-        TRADE_STATUS_RU[t.status],
+        trade.grade,
+        acc_s.grade_risk.get(trade.grade) if trade.grade else None,
+        TRADE_STATUS_RU[trade.status],
         r_input,
-        calc.potential_r(t, ctx.ledger.rows, ctx.ledger.settings) if t.status == "missed" else None,
-        t.timeframe,
-        t.style,
-        ", ".join(t.executions) or None,
-        ", ".join(t.tags) or None,
+        calc.potential_r(trade, ctx.ledger.rows, ctx.ledger.settings)
+        if trade.status == "missed"
+        else None,
+        trade.timeframe,
+        trade.style,
+        ", ".join(trade.executions) or None,
+        ", ".join(trade.tags) or None,
         FX_SOURCE_RU.get(m.fx_source, m.fx_source),
         m.parent_id,
         ", ".join(f"№{c.id} ({c.account.name})" for c in m.copies) or None,
@@ -283,32 +392,158 @@ def journal_values(ctx: Ctx, t: calc.TradeIn, r: calc.Row | None, excel_row: int
 
 
 def journal_formats(ctx: Ctx) -> list[str | None]:
-    mo = ctx.money
+    money_format = ctx.money
     return [
-        "0", DATE, None, None, None, None, None, "0.0000", "0.0000", mo, PCT1, mo, "#,##0.00", NUM, NUM, NUM, NUM,
-        "#,##0.00;\\-#,##0.00", "#,##0.00", "#,##0.00;\\-#,##0.00", mo, R_FMT, PCT, mo, None, None, None, None, None,
-        None, mo, PCT, "0", "0", mo, PCT, mo, PCT, mo, PCT, None, None,
-        None, DATETIME, "0", None, None, None, None, '0.##"×"', None, PCT1, None, "0.00", R_FMT, None, None, None, None, None,
-        "0", None, None, None, None, "0",
+        "0",
+        DATE,
+        None,
+        None,
+        None,
+        None,
+        None,
+        "0.0000",
+        "0.0000",
+        money_format,
+        PCT1,
+        money_format,
+        "#,##0.00",
+        NUM,
+        NUM,
+        NUM,
+        NUM,
+        "#,##0.00;\\-#,##0.00",
+        "#,##0.00",
+        "#,##0.00;\\-#,##0.00",
+        money_format,
+        R_FMT,
+        PCT,
+        money_format,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        money_format,
+        PCT,
+        "0",
+        "0",
+        money_format,
+        PCT,
+        money_format,
+        PCT,
+        money_format,
+        PCT,
+        None,
+        None,
+        None,
+        DATETIME,
+        "0",
+        None,
+        None,
+        None,
+        None,
+        '0.##"×"',
+        None,
+        PCT1,
+        None,
+        "0.00",
+        R_FMT,
+        None,
+        None,
+        None,
+        None,
+        None,
+        "0",
+        None,
+        None,
+        None,
+        None,
+        "0",
     ]
 
 
-JOURNAL_WIDTHS = [6, 11, 13, 12, 11, 24, 9, 12, 10, 15, 9, 13, 12, 11, 11, 11, 10, 14, 12, 14, 14, 10, 11, 15, 10,
-                  11, 40, 13, 30, 12, 15, 11, 8, 10, 13, 10, 13, 10, 13, 10, 18, 13,
-                  9, 16, 10, 16, 10, 22, 10, 7, 8, 9, 11, 10, 12, 12, 12, 18, 18, 12, 10, 18, 26, 50, 40, 7]
+JOURNAL_WIDTHS = [
+    6,
+    11,
+    13,
+    12,
+    11,
+    24,
+    9,
+    12,
+    10,
+    15,
+    9,
+    13,
+    12,
+    11,
+    11,
+    11,
+    10,
+    14,
+    12,
+    14,
+    14,
+    10,
+    11,
+    15,
+    10,
+    11,
+    40,
+    13,
+    30,
+    12,
+    15,
+    11,
+    8,
+    10,
+    13,
+    10,
+    13,
+    10,
+    13,
+    10,
+    18,
+    13,
+    9,
+    16,
+    10,
+    16,
+    10,
+    22,
+    10,
+    7,
+    8,
+    9,
+    11,
+    10,
+    12,
+    12,
+    12,
+    18,
+    18,
+    12,
+    10,
+    18,
+    26,
+    50,
+    40,
+    7,
+]
 
 
-# --- Скрины: картинки входа/выхода в ячейках ------------------------------------------------------
+# Скрины: картинки входа/выхода в ячейках
 
 
 def _image(path) -> XLImage | None:
     try:
-        with PILImage.open(path) as im:
-            im = im.convert("RGB")
-            im.thumbnail((IMG_MAX_SIDE, IMG_MAX_SIDE))
+        with PILImage.open(path) as image:
+            image = image.convert("RGB")
+            image.thumbnail((IMG_MAX_SIDE, IMG_MAX_SIDE))
             buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=85, optimize=True)
-            w, h = im.size
+            image.save(buf, "JPEG", quality=85, optimize=True)
+            w, h = image.size
     except Exception:
         return None
     buf.seek(0)
@@ -318,17 +553,17 @@ def _image(path) -> XLImage | None:
     return xl
 
 
-# --- Дашборд -----------------------------------------------------------------------------------
+# Дашборд
 
 
 def summary_with_extras(ctx: Ctx) -> dict:
     from ..api.stats import _limit_counts
 
-    m = calc.summary(ctx.rows, ctx.ledger.settings, ctx.ledger.rows)
-    m.update(calc.others_summary(ctx.others, ctx.ledger.rows, ctx.ledger.settings))
+    metrics = calc.summary(ctx.rows, ctx.ledger.settings, ctx.ledger.rows)
+    metrics.update(calc.others_summary(ctx.others, ctx.ledger.rows, ctx.ledger.settings))
     if ctx.ledger.account_ledgers:
-        m.update(_limit_counts(ctx.ledger, {r.id for r in ctx.rows}))
-    return m
+        metrics.update(_limit_counts(ctx.ledger, {r.id for r in ctx.rows}))
+    return metrics
 
 
 def account_label(ctx: Ctx) -> str:
@@ -341,34 +576,108 @@ def limit_ledgers(ctx: Ctx) -> list[trades_svc.Ledger]:
     return list(ctx.ledger.account_ledgers.values()) or [ctx.ledger]
 
 
-# --- Лимиты -----------------------------------------------------------------------------------------
+# Лимиты
 
 
-# --- Цели --------------------------------------------------------------------------------------------
+# Цели
 
 
-# --- Листы периодов ------------------------------------------------------------------------------------
+# Листы периодов
 
 PERIOD_HEADERS = {
-    "day": ["Дата", "День недели", "Кол-во\nсделок", "Прибыль-\nных", "Убыточ-\nных", "Win rate,\n%", "Баланс на\nначало дня, ₽",
-            "Баланс на\nконец дня, ₽", "P&L за\nдень, ₽", "Доходность\nза день, %", "Средний R", "Лучшая\nсделка, ₽",
-            "Худшая\nсделка, ₽", "Просадка\n(мин.), %", "Соблюдение\nплана, %", "Лимит убытка\nза день, %", "Статус лимита\nдня"],
-    "week": ["№\nнедели", "Неделя", "Начало\nнедели", "Конец\nнедели", "Кол-во\nсделок", "Прибыль-\nных", "Убыточ-\nных",
-             "Win rate,\n%", "Баланс на начало\nнедели, ₽", "P&L за\nнеделю, ₽", "Баланс на конец\nнедели, ₽",
-             "Доходность\nза неделю, %", "Средний R", "Лучшая\nсделка, ₽", "Худшая\nсделка, ₽", "Профит-\nфактор",
-             "Макс. просадка\nза неделю, %", "Целевая доход-\nность за неделю, %", "Целевой баланс\nна конец недели, ₽",
-             "Выполнение\nцели, %", "Статус", "Лимит убытка\nза неделю, %", "Статус лимита\nнедели"],
+    "day": [
+        "Дата",
+        "День недели",
+        "Кол-во\nсделок",
+        "Прибыль-\nных",
+        "Убыточ-\nных",
+        "Win rate,\n%",
+        "Баланс на\nначало дня, ₽",
+        "Баланс на\nконец дня, ₽",
+        "P&L за\nдень, ₽",
+        "Доходность\nза день, %",
+        "Средний R",
+        "Лучшая\nсделка, ₽",
+        "Худшая\nсделка, ₽",
+        "Просадка\n(мин.), %",
+        "Соблюдение\nплана, %",
+        "Лимит убытка\nза день, %",
+        "Статус лимита\nдня",
+    ],
+    "week": [
+        "№\nнедели",
+        "Неделя",
+        "Начало\nнедели",
+        "Конец\nнедели",
+        "Кол-во\nсделок",
+        "Прибыль-\nных",
+        "Убыточ-\nных",
+        "Win rate,\n%",
+        "Баланс на начало\nнедели, ₽",
+        "P&L за\nнеделю, ₽",
+        "Баланс на конец\nнедели, ₽",
+        "Доходность\nза неделю, %",
+        "Средний R",
+        "Лучшая\nсделка, ₽",
+        "Худшая\nсделка, ₽",
+        "Профит-\nфактор",
+        "Макс. просадка\nза неделю, %",
+        "Целевая доход-\nность за неделю, %",
+        "Целевой баланс\nна конец недели, ₽",
+        "Выполнение\nцели, %",
+        "Статус",
+        "Лимит убытка\nза неделю, %",
+        "Статус лимита\nнедели",
+    ],
 }
-_COMMON_TAIL = ["Кол-во\nсделок", "Прибыль-\nных", "Убыточ-\nных", "Win rate,\n%", "Баланс на начало\n{g}, ₽",
-                "Баланс на конец\n{g}, ₽", "P&L за\n{a}, ₽", "Доходность\nза {a}, %", "Средний R", "Лучшая\nсделка, ₽",
-                "Худшая\nсделка, ₽", "Профит-\nфактор", "Макс. просадка\nза {a}, %", "Соблюдение\nплана, %"]
-for _k, _n, _g, _a in (("month", "Месяц", "месяца", "месяц"), ("quarter", "Квартал", "квартала", "квартал"),
-                       ("year", "Год", "года", "год")):
-    PERIOD_HEADERS[_k] = [_n, f"Начало\n{_g}", f"Конец\n{_g}"] + [x.format(g=_g, a=_a) for x in _COMMON_TAIL]
-PERIOD_HEADERS["quarter"] += ["Лимит убытка\nза квартал, %", "Лимит\nубытка, ₽", "Статус лимита\nквартала"]
-PERIOD_HEADERS["year"] += ["Целевая доход-\nность за год, %", "Целевой баланс\nна конец года, ₽", "Выполнение\nцели, %", "Статус"]
-PERIOD_EXTRA = ["Сумма R", "Среднее время\nв позиции, мин", "Движения\nсредств, ₽", "Сделок-\nнарушений"]
-PERIOD_SHEETS = [("day", "День"), ("week", "Неделя"), ("month", "Месяц"), ("quarter", "Квартал"), ("year", "Год")]
+_COMMON_TAIL = [
+    "Кол-во\nсделок",
+    "Прибыль-\nных",
+    "Убыточ-\nных",
+    "Win rate,\n%",
+    "Баланс на начало\n{g}, ₽",
+    "Баланс на конец\n{g}, ₽",
+    "P&L за\n{a}, ₽",
+    "Доходность\nза {a}, %",
+    "Средний R",
+    "Лучшая\nсделка, ₽",
+    "Худшая\nсделка, ₽",
+    "Профит-\nфактор",
+    "Макс. просадка\nза {a}, %",
+    "Соблюдение\nплана, %",
+]
+for _k, _n, _g, _a in (
+    ("month", "Месяц", "месяца", "месяц"),
+    ("quarter", "Квартал", "квартала", "квартал"),
+    ("year", "Год", "года", "год"),
+):
+    PERIOD_HEADERS[_k] = [_n, f"Начало\n{_g}", f"Конец\n{_g}"] + [
+        x.format(g=_g, a=_a) for x in _COMMON_TAIL
+    ]
+PERIOD_HEADERS["quarter"] += [
+    "Лимит убытка\nза квартал, %",
+    "Лимит\nубытка, ₽",
+    "Статус лимита\nквартала",
+]
+PERIOD_HEADERS["year"] += [
+    "Целевая доход-\nность за год, %",
+    "Целевой баланс\nна конец года, ₽",
+    "Выполнение\nцели, %",
+    "Статус",
+]
+PERIOD_EXTRA = [
+    "Сумма R",
+    "Среднее время\nв позиции, мин",
+    "Движения\nсредств, ₽",
+    "Сделок-\nнарушений",
+]
+PERIOD_SHEETS = [
+    ("day", "День"),
+    ("week", "Неделя"),
+    ("month", "Месяц"),
+    ("quarter", "Квартал"),
+    ("year", "Год"),
+]
 
 
 def _period_values(kind: str, p: dict, hide_limits: bool) -> list:
@@ -376,48 +685,177 @@ def _period_values(kind: str, p: dict, hide_limits: bool) -> list:
     status = None if hide_limits or not p.get("limit_status") else LIMIT_RU[p["limit_status"]]
     if kind == "quarter" and not hide_limits and not p["trades"]:
         status = "—"
-    common = [p["trades"], p["wins"], p["losses"], p["win_rate"], p["start_balance"], p["end_balance"], p["pnl"], p["return"],
-              p["avg_r"], p["best_trade"], p["worst_trade"], p["profit_factor"], p["max_drawdown"], p["plan_followed_pct"]]
+    common = [
+        p["trades"],
+        p["wins"],
+        p["losses"],
+        p["win_rate"],
+        p["start_balance"],
+        p["end_balance"],
+        p["pnl"],
+        p["return"],
+        p["avg_r"],
+        p["best_trade"],
+        p["worst_trade"],
+        p["profit_factor"],
+        p["max_drawdown"],
+        p["plan_followed_pct"],
+    ]
     if kind == "day":
-        vals = [p["start"], p["weekday"], p["trades"], p["wins"], p["losses"], p["win_rate"], p["start_balance"],
-                p["end_balance"], p["pnl"], p["return"], p["avg_r"], p["best_trade"], p["worst_trade"], p["max_drawdown"],
-                p["plan_followed_pct"], lim(p.get("limit")), status]
+        vals = [
+            p["start"],
+            p["weekday"],
+            p["trades"],
+            p["wins"],
+            p["losses"],
+            p["win_rate"],
+            p["start_balance"],
+            p["end_balance"],
+            p["pnl"],
+            p["return"],
+            p["avg_r"],
+            p["best_trade"],
+            p["worst_trade"],
+            p["max_drawdown"],
+            p["plan_followed_pct"],
+            lim(p.get("limit")),
+            status,
+        ]
     elif kind == "week":
-        vals = [p.get("week_no"), p["label"], p["start"], p["end"], p["trades"], p["wins"], p["losses"], p["win_rate"],
-                p["start_balance"], p["pnl"], p["end_balance"], p["return"], p["avg_r"], p["best_trade"], p["worst_trade"],
-                p["profit_factor"], p["max_drawdown"], p.get("goal_return"), p.get("goal_balance"), p.get("goal_progress"),
-                GOAL_RU.get(p.get("goal_status")), lim(p.get("limit")), status]
+        vals = [
+            p.get("week_no"),
+            p["label"],
+            p["start"],
+            p["end"],
+            p["trades"],
+            p["wins"],
+            p["losses"],
+            p["win_rate"],
+            p["start_balance"],
+            p["pnl"],
+            p["end_balance"],
+            p["return"],
+            p["avg_r"],
+            p["best_trade"],
+            p["worst_trade"],
+            p["profit_factor"],
+            p["max_drawdown"],
+            p.get("goal_return"),
+            p.get("goal_balance"),
+            p.get("goal_progress"),
+            GOAL_RU.get(p.get("goal_status")),
+            lim(p.get("limit")),
+            status,
+        ]
     elif kind == "year":
-        vals = [p["start"].year, p["start"], p["end"]] + common + [
-            p.get("goal_return"), p.get("goal_balance"), p.get("goal_progress"), GOAL_RU.get(p.get("goal_status"))]
+        vals = (
+            [p["start"].year, p["start"], p["end"]]
+            + common
+            + [
+                p.get("goal_return"),
+                p.get("goal_balance"),
+                p.get("goal_progress"),
+                GOAL_RU.get(p.get("goal_status")),
+            ]
+        )
     else:
         vals = [p["label"], p["start"], p["end"]] + common
         if kind == "quarter":
             vals += [lim(p.get("limit")), lim(p.get("limit_rub")), status]
     dur = p.get("avg_duration_min")
-    return vals + [p["total_r"], round(dur) if dur else None, p.get("flows") or None, p["violations"]]
+    return vals + [
+        p["total_r"],
+        round(dur) if dur else None,
+        p.get("flows") or None,
+        p["violations"],
+    ]
 
 
-def _period_formats(kind: str, mo: str) -> list[str | None]:
-    common = ["0", "0", "0", PCT1, mo, mo, mo, PCT, "0.00", mo, mo, "0.00", PCT, PCT1]
+def _period_formats(kind: str, money_format: str) -> list[str | None]:
+    common = [
+        "0",
+        "0",
+        "0",
+        PCT1,
+        money_format,
+        money_format,
+        money_format,
+        PCT,
+        "0.00",
+        money_format,
+        money_format,
+        "0.00",
+        PCT,
+        PCT1,
+    ]
     if kind == "day":
-        f = [DATE, None, "0", "0", "0", PCT1, mo, mo, mo, PCT, "0.00", mo, mo, PCT, PCT1, PCT1, None]
+        f = [
+            DATE,
+            None,
+            "0",
+            "0",
+            "0",
+            PCT1,
+            money_format,
+            money_format,
+            money_format,
+            PCT,
+            "0.00",
+            money_format,
+            money_format,
+            PCT,
+            PCT1,
+            PCT1,
+            None,
+        ]
     elif kind == "week":
-        f = ["0", None, DATE, DATE, "0", "0", "0", PCT1, mo, mo, mo, PCT, "0.00", mo, mo, "0.00", PCT, PCT, mo, PCT1, None,
-             PCT1, None]
+        f = [
+            "0",
+            None,
+            DATE,
+            DATE,
+            "0",
+            "0",
+            "0",
+            PCT1,
+            money_format,
+            money_format,
+            money_format,
+            PCT,
+            "0.00",
+            money_format,
+            money_format,
+            "0.00",
+            PCT,
+            PCT,
+            money_format,
+            PCT1,
+            None,
+            PCT1,
+            None,
+        ]
     elif kind == "year":
-        f = ["0", DATE, DATE] + common + [PCT, mo, PCT1, None]
+        f = ["0", DATE, DATE] + common + [PCT, money_format, PCT1, None]
     else:
-        f = [None, DATE, DATE] + common + ([PCT1, mo, None] if kind == "quarter" else [])
-    return f + [R_FMT, "0", mo, "0"]
+        f = [None, DATE, DATE] + common + ([PCT1, money_format, None] if kind == "quarter" else [])
+    return f + [R_FMT, "0", money_format, "0"]
 
 
-# --- Разбивки и данные графиков ---------------------------------------------------------------------------
+# Разбивки и данные графиков
 
 BREAKDOWNS = [
-    ("grade", "Оценка сетапа"), ("setup", "Сетап"), ("instrument", "Инструмент"), ("direction", "Направление"),
-    ("timeframe", "Таймфрейм входа"), ("style", "Стиль торговли"), ("execution", "Модель входа"), ("tag", "Тег"),
-    ("weekday", "День недели"), ("hour", "Час входа"), ("currency", "Валюта сделки"), ("plan", "Соблюдение плана"),
+    ("grade", "Оценка сетапа"),
+    ("setup", "Сетап"),
+    ("instrument", "Инструмент"),
+    ("direction", "Направление"),
+    ("timeframe", "Таймфрейм входа"),
+    ("style", "Стиль торговли"),
+    ("execution", "Модель входа"),
+    ("tag", "Тег"),
+    ("weekday", "День недели"),
+    ("hour", "Час входа"),
+    ("currency", "Валюта сделки"),
+    ("plan", "Соблюдение плана"),
     ("account", "Счёт"),
 ]
 
@@ -434,7 +872,7 @@ def _bd_key(field: str, key) -> str:
 
 def sheet_breakdowns(wb: Workbook, ctx: Ctx) -> None:
     ws = wb.create_sheet("Разбивки")
-    mo = ctx.money
+    money_format = ctx.money
     setups = {s.name: s.description for s in ctx.session.scalars(select(Setup))}
     row = 1
     for field, title in BREAKDOWNS:
@@ -444,20 +882,63 @@ def sheet_breakdowns(wb: Workbook, ctx: Ctx) -> None:
         if not items:
             continue
         ws.cell(row=row, column=1, value=f"ПО: {title.upper()}").font = SECTION_FONT
-        titles = [title, "Сделок", "Прибыльных", "Убыточных", "Win rate", "Средний R", "Сумма R", f"P&L, {ctx.sign}",
-                  f"Средний P&L, {ctx.sign}", "Профит-фактор", "Соблюдение плана", "Среднее время, мин"]
+        titles = [
+            title,
+            "Сделок",
+            "Прибыльных",
+            "Убыточных",
+            "Win rate",
+            "Средний R",
+            "Сумма R",
+            f"P&L, {ctx.sign}",
+            f"Средний P&L, {ctx.sign}",
+            "Профит-фактор",
+            "Соблюдение плана",
+            "Среднее время, мин",
+        ]
         if field == "setup":
             titles.append("Описание сетапа")
         data = []
         for g in items:
-            vals = [_bd_key(field, g["key"]), g["trades"], g["wins"], g["losses"], g["win_rate"], g["avg_r"], g["total_r"],
-                    g["pnl"], g["avg_pnl"], g["profit_factor"], g["plan_followed_pct"],
-                    round(g["avg_duration_min"]) if g.get("avg_duration_min") else None]
+            vals = [
+                _bd_key(field, g["key"]),
+                g["trades"],
+                g["wins"],
+                g["losses"],
+                g["win_rate"],
+                g["avg_r"],
+                g["total_r"],
+                g["pnl"],
+                g["avg_pnl"],
+                g["profit_factor"],
+                g["plan_followed_pct"],
+                round(g["avg_duration_min"]) if g.get("avg_duration_min") else None,
+            ]
             if field == "setup":
                 vals.append(setups.get(g["key"]))
             data.append(vals)
-        last = write_table(ws, titles, data, [None, "0", "0", "0", PCT1, R_FMT, R_FMT, mo, mo, "0.00", PCT1, "0", None],
-                           start_row=row + 1, filter_=False)
+        last = write_table(
+            ws,
+            titles,
+            data,
+            [
+                None,
+                "0",
+                "0",
+                "0",
+                PCT1,
+                R_FMT,
+                R_FMT,
+                money_format,
+                money_format,
+                "0.00",
+                PCT1,
+                "0",
+                None,
+            ],
+            start_row=row + 1,
+            filter_=False,
+        )
         pnl_colors(ws, f"H{row + 2}:H{last}")
         row = last + 3
     ws.column_dimensions["A"].width = 30
@@ -471,15 +952,38 @@ def sheet_charts_data(wb: Workbook, ctx: Ctx) -> None:
     if not ctx.rows:
         return
     ws = wb.create_sheet("Графики")
-    ch = calc.chart_series(ctx.rows, ctx.ledger.settings, ctx.ledger.rows, ctx.window)
-    mo = ctx.money
+    chart = calc.chart_series(ctx.rows, ctx.ledger.settings, ctx.ledger.rows, ctx.window)
+    money_format = ctx.money
     # 1. По сделкам: кумулятивный R и скользящие метрики
-    data = [[e["seq"], e["at"], e["balance"], e["peak"], e["drawdown"], e["cum_r"], ro["win_rate"] if ro["full"] else None,
-             ro["avg_r"] if ro["full"] else None]
-            for e, ro in zip(ch["equity"], ch["rolling"])]
-    last = write_table(ws, ["№", "Дата входа", f"Баланс, {ctx.sign}", f"Пик, {ctx.sign}", "Просадка от пика",
-                            "Накопленный R", f"Win rate (скольз. {ctx.window})", f"Средний R (скольз. {ctx.window})"],
-                       data, ["0", DATETIME, mo, mo, PCT, R_FMT, PCT1, R_FMT], widths=[7, 16, 15, 15, 12, 13, 15, 15])
+    data = [
+        [
+            e["seq"],
+            e["at"],
+            e["balance"],
+            e["peak"],
+            e["drawdown"],
+            e["cum_r"],
+            ro["win_rate"] if ro["full"] else None,
+            ro["avg_r"] if ro["full"] else None,
+        ]
+        for e, ro in zip(chart["equity"], chart["rolling"])
+    ]
+    last = write_table(
+        ws,
+        [
+            "№",
+            "Дата входа",
+            f"Баланс, {ctx.sign}",
+            f"Пик, {ctx.sign}",
+            "Просадка от пика",
+            "Накопленный R",
+            f"Win rate (скольз. {ctx.window})",
+            f"Средний R (скольз. {ctx.window})",
+        ],
+        data,
+        ["0", DATETIME, money_format, money_format, PCT, R_FMT, PCT1, R_FMT],
+        widths=[7, 16, 15, 15, 12, 13, 15, 15],
+    )
     c1 = LineChart()
     c1.title = "Кумулятивный R"
     c1.height, c1.width = 7, 16
@@ -496,15 +1000,15 @@ def sheet_charts_data(wb: Workbook, ctx: Ctx) -> None:
     col = 10
     ws.cell(row=1, column=col, value="Распределение R").font = SECTION_FONT
     header_row_at(ws, 2, col, ["R от", "R до", "Сделок"])
-    for i, b in enumerate(ch["r_hist"], start=3):
+    for i, b in enumerate(chart["r_hist"], start=3):
         ws.cell(row=i, column=col, value=b["from"])
         ws.cell(row=i, column=col + 1, value=b["to"])
         ws.cell(row=i, column=col + 2, value=b["count"])
-    if ch["r_hist"]:
+    if chart["r_hist"]:
         bc = BarChart()
         bc.title = "Распределение R"
         bc.height, bc.width = 7, 16
-        end = 2 + len(ch["r_hist"])
+        end = 2 + len(chart["r_hist"])
         bc.add_data(Reference(ws, min_col=col + 2, min_row=2, max_row=end), titles_from_data=True)
         bc.set_categories(Reference(ws, min_col=col, min_row=3, max_row=end))
         bc.legend = None
@@ -513,86 +1017,179 @@ def sheet_charts_data(wb: Workbook, ctx: Ctx) -> None:
     col = 14
     ws.cell(row=1, column=col, value="Серии побед и поражений").font = SECTION_FONT
     header_row_at(ws, 2, col, ["Тип", "Длина", "Сделки №", f"P&L, {ctx.sign}"])
-    for i, sr in enumerate(ch["streaks"], start=3):
-        ws.cell(row=i, column=col, value={"win": "Победы", "loss": "Поражения", "be": "БУ"}[sr["type"]])
-        ws.cell(row=i, column=col + 1, value=sr["length"])
-        ws.cell(row=i, column=col + 2, value=f"{sr['start_seq']}–{sr['end_seq']}")
-        ws.cell(row=i, column=col + 3, value=sr["pnl"]).number_format = mo
+    for i, streak in enumerate(chart["streaks"], start=3):
+        ws.cell(
+            row=i,
+            column=col,
+            value={"win": "Победы", "loss": "Поражения", "be": "БУ"}[streak["type"]],
+        )
+        ws.cell(row=i, column=col + 1, value=streak["length"])
+        ws.cell(row=i, column=col + 2, value=f"{streak['start_seq']}–{streak['end_seq']}")
+        ws.cell(row=i, column=col + 3, value=streak["pnl"]).number_format = money_format
     # 4. День недели × час
-    hm_row = max(last, 3 + len(ch["streaks"]), 3 + len(ch["r_hist"])) + 3
-    ws.cell(row=hm_row, column=1, value=f"День недели × час входа: сделок / P&L, {ctx.sign} / средний R").font = SECTION_FONT
-    hours = sorted({c["hour"] for c in ch["heatmap"]})
+    hm_row = max(last, 3 + len(chart["streaks"]), 3 + len(chart["r_hist"])) + 3
+    ws.cell(
+        row=hm_row, column=1, value=f"День недели × час входа: сделок / P&L, {ctx.sign} / средний R"
+    ).font = SECTION_FONT
+    hours = sorted({c["hour"] for c in chart["heatmap"]})
     header_row_at(ws, hm_row + 1, 1, ["День"] + [f"{h:02d}:00" for h in hours])
-    cells = {(c["weekday"], c["hour"]): c for c in ch["heatmap"]}
-    for wd in range(7):
-        r = hm_row + 2 + wd
-        ws.cell(row=r, column=1, value=calc.WEEKDAYS_RU[wd])
+    cells = {(c["weekday"], c["hour"]): c for c in chart["heatmap"]}
+    for weekday in range(7):
+        row = hm_row + 2 + weekday
+        ws.cell(row=row, column=1, value=calc.WEEKDAYS_RU[weekday])
         for j, h in enumerate(hours, start=2):
-            c = cells.get((wd, h))
+            c = cells.get((weekday, h))
             if c:
-                ws.cell(row=r, column=j, value=f"{c['trades']} / {c['pnl']:,.0f} / {c['avg_r']:+.2f}R".replace(",", " "))
+                ws.cell(
+                    row=row,
+                    column=j,
+                    value=f"{c['trades']} / {c['pnl']:,.0f} / {c['avg_r']:+.2f}R".replace(",", " "),
+                )
     for coln in range(10, 18):
         ws.column_dimensions[get_column_letter(coln)].width = 12
 
 
 def header_row_at(ws: Worksheet, row: int, col: int, titles: list[str]) -> None:
-    for j, t in enumerate(titles):
-        c = ws.cell(row=row, column=col + j, value=t)
-        c.fill, c.font, c.alignment = HEAD_FILL, HEAD_FONT, WRAP
+    for j, title in enumerate(titles):
+        cell = ws.cell(row=row, column=col + j, value=title)
+        cell.fill, cell.font, cell.alignment = HEAD_FILL, HEAD_FONT, WRAP
 
 
-# --- Счета, движения средств, заметки, справочники, курсы ------------------------------------------------
+# Счета, движения средств, заметки, справочники, курсы
 
 
 def sheet_accounts(wb: Workbook, ctx: Ctx) -> None:
     from ..api.accounts import portfolio
 
     ws = wb.create_sheet("Счета")
-    pf = portfolio(ctx.session)
-    titles = ["Счёт", "Валюта", "Брокер / проп", "Статус", "Описание", "Архив", "Начальный\nдепозит", "Баланс", "P&L",
-              "Доходность", "Win rate", "Макс.\nпросадка", "Сделок", "Открытых", "Пополнения", "Выводы", "Выплаты",
-              "Баланс в RUB", "Баланс в USD", "Баланс в USDT", "Лимит\nдня", "Лимит\nнедели", "Лимит\nквартала",
-              "Близко к\nлимиту от", "Риск A+", "Риск A", "Риск B+", "Риск B", "Цель\nв неделю", "Цель\nв год"]
+    portfolio_data = portfolio(ctx.session)
+    titles = [
+        "Счёт",
+        "Валюта",
+        "Брокер / проп",
+        "Статус",
+        "Описание",
+        "Архив",
+        "Начальный\nдепозит",
+        "Баланс",
+        "P&L",
+        "Доходность",
+        "Win rate",
+        "Макс.\nпросадка",
+        "Сделок",
+        "Открытых",
+        "Пополнения",
+        "Выводы",
+        "Выплаты",
+        "Баланс в RUB",
+        "Баланс в USD",
+        "Баланс в USDT",
+        "Лимит\nдня",
+        "Лимит\nнедели",
+        "Лимит\nквартала",
+        "Близко к\nлимиту от",
+        "Риск A+",
+        "Риск A",
+        "Риск B+",
+        "Риск B",
+        "Цель\nв неделю",
+        "Цель\nв год",
+    ]
     data, fmts_rows = [], []
-    for a in pf["accounts"]:
-        gr = a["grade_risk"] or {}
-        data.append([a["name"], a["base_currency"], a["broker"], settings_svc.ACCOUNT_STATUSES.get(a["status"], a["status"]),
-                     a["description"], "Да" if a["archived"] else "Нет", a["initial_deposit"], a["balance"], a["pnl"],
-                     a["return"], a["win_rate"], a["max_drawdown"], a["trades"], a["open_trades"], a["deposits"],
-                     a["withdrawals"], a["payouts"], a["balance_in"]["RUB"], a["balance_in"]["USD"], a["balance_in"]["USDT"],
-                     a["limit_day"], a["limit_week"], a["limit_quarter"], a["near_ratio"], gr.get("A+"), gr.get("A"),
-                     gr.get("B+"), gr.get("B"), a["goal_week"], a["goal_year"]])
-        fmts_rows.append(money_fmt(a["base_currency"]))
-    fmts = [None] * 6 + ["#,##0.00"] * 3 + [PCT, PCT1, PCT, "0", "0"] + ["#,##0.00"] * 3 + [
-        money_fmt("RUB"), money_fmt("USD"), money_fmt("USDT")] + [PCT1] * 4 + [PCT] * 4 + [PCT] * 2
+    for account in portfolio_data["accounts"]:
+        grade_risk = account["grade_risk"] or {}
+        data.append(
+            [
+                account["name"],
+                account["base_currency"],
+                account["broker"],
+                settings_svc.ACCOUNT_STATUSES.get(account["status"], account["status"]),
+                account["description"],
+                "Да" if account["archived"] else "Нет",
+                account["initial_deposit"],
+                account["balance"],
+                account["pnl"],
+                account["return"],
+                account["win_rate"],
+                account["max_drawdown"],
+                account["trades"],
+                account["open_trades"],
+                account["deposits"],
+                account["withdrawals"],
+                account["payouts"],
+                account["balance_in"]["RUB"],
+                account["balance_in"]["USD"],
+                account["balance_in"]["USDT"],
+                account["limit_day"],
+                account["limit_week"],
+                account["limit_quarter"],
+                account["near_ratio"],
+                grade_risk.get("A+"),
+                grade_risk.get("A"),
+                grade_risk.get("B+"),
+                grade_risk.get("B"),
+                account["goal_week"],
+                account["goal_year"],
+            ]
+        )
+        fmts_rows.append(money_fmt(account["base_currency"]))
+    fmts = (
+        [None] * 6
+        + ["#,##0.00"] * 3
+        + [PCT, PCT1, PCT, "0", "0"]
+        + ["#,##0.00"] * 3
+        + [money_fmt("RUB"), money_fmt("USD"), money_fmt("USDT")]
+        + [PCT1] * 4
+        + [PCT] * 4
+        + [PCT] * 2
+    )
     last = write_table(ws, titles, data, fmts)
     for i, f in enumerate(fmts_rows, start=2):
         for col in ("G", "H", "I", "O", "P", "Q"):
             ws[f"{col}{i}"].number_format = f
-    r = last + 2
-    ws.cell(row=r, column=1, value=f"Курс USD/RUB на {pf['date']:%d.%m.%Y}: {pf['usd_rub']:.4f} "
-                                   f"({'ЦБ РФ' if pf['rate_source'] == 'cbr' else 'по умолчанию'}); USDT = USD")
-    r += 1
+    row = last + 2
+    ws.cell(
+        row=row,
+        column=1,
+        value=f"Курс USD/RUB на {portfolio_data['date']:%d.%m.%Y}: {portfolio_data['usd_rub']:.4f} "
+        f"({'ЦБ РФ' if portfolio_data['rate_source'] == 'cbr' else 'по умолчанию'}); USDT = USD",
+    )
+    row += 1
     for k, label in (("RUB", "₽"), ("USD", "$"), ("USDT", "USDT")):
-        ws.cell(row=r, column=1, value=f"Портфель в {k}")
-        c = ws.cell(row=r, column=2, value=pf["totals"][k])
-        c.number_format = money_fmt(k)
-        ws.cell(row=r, column=3, value=f"P&L в {k}")
-        c = ws.cell(row=r, column=4, value=pf["totals_pnl"][k])
-        c.number_format = money_fmt(k)
-        r += 1
+        ws.cell(row=row, column=1, value=f"Портфель в {k}")
+        cell = ws.cell(row=row, column=2, value=portfolio_data["totals"][k])
+        cell.number_format = money_fmt(k)
+        ws.cell(row=row, column=3, value=f"P&L в {k}")
+        cell = ws.cell(row=row, column=4, value=portfolio_data["totals_pnl"][k])
+        cell.number_format = money_fmt(k)
+        row += 1
     ws.column_dimensions["A"].width = 26
 
 
 def sheet_cash_flows(wb: Workbook, ctx: Ctx) -> None:
     ws = wb.create_sheet("Движения средств")
     data = []
-    for a in ctx.ledger.accounts:
-        for f in a.cash_flows:
-            data.append([a.name, f.at, FLOW_RU.get(f.kind, f.kind), f.amount, a.base_currency, f.comment, f.id])
+    for account in ctx.ledger.accounts:
+        for flow in account.cash_flows:
+            data.append(
+                [
+                    account.name,
+                    flow.at,
+                    FLOW_RU.get(flow.kind, flow.kind),
+                    flow.amount,
+                    account.base_currency,
+                    flow.comment,
+                    flow.id,
+                ]
+            )
     data.sort(key=lambda x: x[1])
-    write_table(ws, ["Счёт", "Дата", "Тип", "Сумма", "Валюта", "Комментарий", "ID"], data,
-                [None, DATETIME, None, "#,##0.00;\\-#,##0.00", None, None, "0"], widths=[24, 16, 14, 14, 9, 40, 7])
+    write_table(
+        ws,
+        ["Счёт", "Дата", "Тип", "Сумма", "Валюта", "Комментарий", "ID"],
+        data,
+        [None, DATETIME, None, "#,##0.00;\\-#,##0.00", None, None, "0"],
+        widths=[24, 16, 14, 14, 9, 40, 7],
+    )
     if data:
         pnl_colors(ws, f"D2:D{len(data) + 1}")
 
@@ -604,20 +1201,71 @@ def sheet_notes(wb: Workbook, ctx: Ctx) -> None:
     for n in notes:
         imgs = sorted(set(re.findall(r'src="(/media/[^"]+)"', n.content_html or "")))
         last_used = max((t.entry_at for t in n.trades), default=None)
-        data.append([
-            settings_svc.NOTE_TYPES.get(n.type, n.type), n.title, n.period_start, n.period_end,
-            settings_svc.NOTE_BIAS.get(n.bias) if n.bias else None, n.instrument.symbol if n.instrument else None,
-            ", ".join(t.name for t in n.tags) or None,
-            ", ".join(f"ID {t.id} {t.instrument.symbol if t.instrument else ''} {t.entry_at:%d.%m.%Y}" for t in n.trades) or None,
-            len(n.trades), last_used, "Да" if n.archived else "Нет", n.created_at, n.updated_at,
-            _sheet_cell_text(n.content_text),
-            "\n".join(f"http://{config.HOST}:{config.PORT}{x}" for x in imgs) or None, n.id,
-        ])
-    last = write_table(ws, ["Тип", "Заголовок", "Период с", "Период по", "Настрой", "Инструмент", "Теги", "Связанные сделки",
-                            "Популяр-\nность", "Последнее\nиспользование", "Архив", "Создано", "Изменено", "Текст",
-                            "Картинки", "ID"], data,
-                       [None, None, DATE, DATE, None, None, None, None, "0", DATETIME, None, DATETIME, DATETIME, None, None,
-                        "0"], widths=[20, 30, 11, 11, 12, 12, 16, 30, 9, 15, 7, 15, 15, 90, 40, 6])
+        data.append(
+            [
+                settings_svc.NOTE_TYPES.get(n.type, n.type),
+                n.title,
+                n.period_start,
+                n.period_end,
+                settings_svc.NOTE_BIAS.get(n.bias) if n.bias else None,
+                n.instrument.symbol if n.instrument else None,
+                ", ".join(t.name for t in n.tags) or None,
+                ", ".join(
+                    f"ID {t.id} {t.instrument.symbol if t.instrument else ''} {t.entry_at:%d.%m.%Y}"
+                    for t in n.trades
+                )
+                or None,
+                len(n.trades),
+                last_used,
+                "Да" if n.archived else "Нет",
+                n.created_at,
+                n.updated_at,
+                _sheet_cell_text(n.content_text),
+                "\n".join(f"http://{config.HOST}:{config.PORT}{x}" for x in imgs) or None,
+                n.id,
+            ]
+        )
+    last = write_table(
+        ws,
+        [
+            "Тип",
+            "Заголовок",
+            "Период с",
+            "Период по",
+            "Настрой",
+            "Инструмент",
+            "Теги",
+            "Связанные сделки",
+            "Популяр-\nность",
+            "Последнее\nиспользование",
+            "Архив",
+            "Создано",
+            "Изменено",
+            "Текст",
+            "Картинки",
+            "ID",
+        ],
+        data,
+        [
+            None,
+            None,
+            DATE,
+            DATE,
+            None,
+            None,
+            None,
+            None,
+            "0",
+            DATETIME,
+            None,
+            DATETIME,
+            DATETIME,
+            None,
+            None,
+            "0",
+        ],
+        widths=[20, 30, 11, 11, 12, 12, 16, 30, 9, 15, 7, 15, 15, 90, 40, 6],
+    )
     for i in range(2, last + 1):
         ws[f"N{i}"].alignment = TOP
         ws[f"H{i}"].alignment = TOP
@@ -626,7 +1274,7 @@ def sheet_notes(wb: Workbook, ctx: Ctx) -> None:
 
 def sheet_dictionaries(wb: Workbook, ctx: Ctx) -> None:
     ws = wb.create_sheet("Справочники")
-    s = ctx.session
+    session = ctx.session
     col = 1
 
     def block(title: str, headers: list[str], data: list[list], widths: list[int]) -> None:
@@ -640,35 +1288,71 @@ def sheet_dictionaries(wb: Workbook, ctx: Ctx) -> None:
             ws.column_dimensions[get_column_letter(col + j)].width = w
         col += len(headers) + 1
 
-    block("Сетапы", ["Сетап", "Описание"], [[x.name, x.description] for x in s.scalars(select(Setup).order_by(Setup.name))],
-          [26, 40])
-    block("Теги", ["Тег", "Цвет"], [[x.name, x.color] for x in s.scalars(select(Tag).order_by(Tag.name))], [18, 9])
-    block("Инструменты", ["Тикер", "Биржа", "Описание", "Тип", "Валюта", "Избранное"],
-          [[x.symbol, x.exchange, x.description, x.type, x.currency, "★" if x.favorite else None]
-           for x in s.scalars(select(Instrument).order_by(Instrument.symbol))], [12, 10, 28, 9, 8, 9])
+    block(
+        "Сетапы",
+        ["Сетап", "Описание"],
+        [[x.name, x.description] for x in session.scalars(select(Setup).order_by(Setup.name))],
+        [26, 40],
+    )
+    block(
+        "Теги",
+        ["Тег", "Цвет"],
+        [[x.name, x.color] for x in session.scalars(select(Tag).order_by(Tag.name))],
+        [18, 9],
+    )
+    block(
+        "Инструменты",
+        ["Тикер", "Биржа", "Описание", "Тип", "Валюта", "Избранное"],
+        [
+            [x.symbol, x.exchange, x.description, x.type, x.currency, "★" if x.favorite else None]
+            for x in session.scalars(select(Instrument).order_by(Instrument.symbol))
+        ],
+        [12, 10, 28, 9, 8, 9],
+    )
     for kind, title in settings_svc.ATTR_KINDS.items():
-        block(title, [title], [[x.name] for x in s.scalars(
-            select(TradeAttr).where(TradeAttr.kind == kind).order_by(TradeAttr.position))], [18])
-    tpl = settings_svc.get_templates(s)
-    custom = {t.type for t in s.scalars(select(NoteTemplate))}
+        block(
+            title,
+            [title],
+            [
+                [x.name]
+                for x in session.scalars(
+                    select(TradeAttr).where(TradeAttr.kind == kind).order_by(TradeAttr.position)
+                )
+            ],
+            [18],
+        )
+    tpl = settings_svc.get_templates(session)
+    custom = {t.type for t in session.scalars(select(NoteTemplate))}
     from ..api.notes import html_to_text
 
     names = {**settings_svc.NOTE_TYPES, **settings_svc.TEMPLATE_TYPES}
-    block("Шаблоны", ["Шаблон", "Изменён", "Разделы"],
-          [[names.get(k, k), "Да" if k in custom else "Нет", html_to_text(v)] for k, v in tpl.items()], [24, 9, 60])
+    block(
+        "Шаблоны",
+        ["Шаблон", "Изменён", "Разделы"],
+        [
+            [names.get(k, k), "Да" if k in custom else "Нет", html_to_text(v)]
+            for k, v in tpl.items()
+        ],
+        [24, 9, 60],
+    )
 
 
 def sheet_fx(wb: Workbook, ctx: Ctx) -> None:
     ws = wb.create_sheet("Курсы ЦБ")
     rates = ctx.session.scalars(select(FxRate).order_by(FxRate.date)).all()
-    write_table(ws, ["Дата", "Курс USD/RUB", "Дата установки ЦБ"], [[r.date, r.rate, r.cbr_date] for r in rates],
-                [DATE, "0.0000", DATE], widths=[12, 14, 18])
+    write_table(
+        ws,
+        ["Дата", "Курс USD/RUB", "Дата установки ЦБ"],
+        [[r.date, r.rate, r.cbr_date] for r in rates],
+        [DATE, "0.0000", DATE],
+        widths=[12, 14, 18],
+    )
 
 
-# --- Сборка ---------------------------------------------------------------------------------------------
+# Сборка
 
 
-# --- CSV: тот же состав столбцов, что и «Журнал сделок» --------------------------------------------------
+# CSV: тот же состав столбцов, что и «Журнал сделок»
 
 
 def _ru(v) -> str:
@@ -694,27 +1378,34 @@ def build_csv(ctx: Ctx) -> bytes:
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
     titles = [ctx.h(x).replace("\n", " ").replace("- ", "") for x in JOURNAL_BASE + JOURNAL_EXTRA]
     w.writerow(titles)
-    for t, r in journal_items(ctx):
-        w.writerow([_ru(v) for v in journal_values(ctx, t, r, None)])
+    for trade, row in journal_items(ctx):
+        w.writerow([_ru(v) for v in journal_values(ctx, trade, row, None)])
     return buf.getvalue().encode("utf-8-sig")
 
 
-def filters_text(f: trades_svc.Filters) -> str:
+def filters_text(filters: trades_svc.Filters) -> str:
     parts = []
-    if f.date_from or f.date_to:
-        parts.append(f"даты {f.date_from or '…'} – {f.date_to or '…'}")
-    for label, vals in (("инструменты", f.instruments), ("сетапы", f.setups), ("оценки", f.grades),
-                        ("валюты", f.currencies), ("направления", f.directions), ("теги", f.tags),
-                        ("ТФ", f.timeframes), ("стили", f.styles), ("модели", f.executions)):
+    if filters.date_from or filters.date_to:
+        parts.append(f"даты {filters.date_from or '…'} – {filters.date_to or '…'}")
+    for label, vals in (
+        ("инструменты", filters.instruments),
+        ("сетапы", filters.setups),
+        ("оценки", filters.grades),
+        ("валюты", filters.currencies),
+        ("направления", filters.directions),
+        ("теги", filters.tags),
+        ("ТФ", filters.timeframes),
+        ("стили", filters.styles),
+        ("модели", filters.executions),
+    ):
         if vals:
             parts.append(f"{label}: {', '.join(vals)}")
-    if f.outcome:
-        parts.append(f"итог: {f.outcome}")
-    if f.plan:
-        parts.append(f"план: {f.plan}")
-    if f.copies:
+    if filters.outcome:
+        parts.append(f"итог: {filters.outcome}")
+    if filters.plan:
+        parts.append(f"план: {filters.plan}")
+    if filters.copies:
         parts.append("без копий")
-    if f.last:
-        parts.append(f"последние {f.last}")
+    if filters.last:
+        parts.append(f"последние {filters.last}")
     return "; ".join(parts)
-

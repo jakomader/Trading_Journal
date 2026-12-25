@@ -23,14 +23,27 @@ export interface Filters {
 }
 
 export const EMPTY_FILTERS: Filters = {
-  date_from: '', date_to: '', instruments: [], setups: [], grades: [], currencies: [], directions: [], tags: [],
-  outcome: '', plan: '', timeframes: [], styles: [], executions: [], copies: '', last: '',
+  date_from: '',
+  date_to: '',
+  instruments: [],
+  setups: [],
+  grades: [],
+  currencies: [],
+  directions: [],
+  tags: [],
+  outcome: '',
+  plan: '',
+  timeframes: [],
+  styles: [],
+  executions: [],
+  copies: '',
+  last: '',
 }
 
 interface AppState {
   accountId: number | null
   setAccountId: (id: number | null) => void
-  /** Валюта отображения; null — базовая валюта счёта (для «Все счета» — из настроек) */
+  /** Валюта отображения; null - базовая валюта счёта (для «Все счета» - из настроек) */
   currency: Currency | null
   setCurrency: (c: Currency | null) => void
   filters: Filters
@@ -43,8 +56,8 @@ const Ctx = createContext<AppState | null>(null)
 
 function load<T>(key: string, fallback: T): T {
   try {
-    const v = localStorage.getItem(key)
-    return v === null ? fallback : (JSON.parse(v) as T)
+    const saved = localStorage.getItem(key)
+    return saved === null ? fallback : (JSON.parse(saved) as T)
   } catch {
     return fallback
   }
@@ -54,7 +67,7 @@ function save(key: string, v: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(v))
   } catch {
-    /* приватный режим — не критично */
+    /* приватный режим - не критично */
   }
 }
 
@@ -62,15 +75,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [accountId, setAccountIdState] = useState<number | null>(() => load('tj.account', null))
   const [currency, setCurrencyState] = useState<Currency | null>(() => load('tj.currency', null))
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
-  const [theme, setThemeState] = useState<string>(() => themeById(document.documentElement.dataset.theme || 'light').id)
+  const [theme, setThemeState] = useState<string>(
+    () => themeById(document.documentElement.dataset.theme || 'light').id,
+  )
 
   const setAccountId = useCallback((id: number | null) => {
     setAccountIdState(id)
     save('tj.account', id)
   }, [])
-  const setCurrency = useCallback((c: Currency | null) => {
-    setCurrencyState(c)
-    save('tj.currency', c)
+  const setCurrency = useCallback((currency: Currency | null) => {
+    setCurrencyState(currency)
+    save('tj.currency', currency)
   }, [])
   const setTheme = useCallback((id: string) => {
     const next = themeById(id).id
@@ -79,21 +94,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem('tj.theme', next) // строкой: читается скриптом в index.html до загрузки приложения
     } catch {
-      /* приватный режим — не критично */
+      /* приватный режим - не критично */
     }
   }, [])
 
   const value = useMemo(
-    () => ({ accountId, setAccountId, currency, setCurrency, filters, setFilters, theme, setTheme }),
+    () => ({
+      accountId,
+      setAccountId,
+      currency,
+      setCurrency,
+      filters,
+      setFilters,
+      theme,
+      setTheme,
+    }),
     [accountId, setAccountId, currency, setCurrency, filters, theme, setTheme],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
 export function useApp(): AppState {
-  const c = useContext(Ctx)
-  if (!c) throw new Error('AppProvider отсутствует')
-  return c
+  const ctx = useContext(Ctx)
+  if (!ctx) throw new Error('AppProvider отсутствует')
+  return ctx
 }
 
 export function useAccounts() {
@@ -126,7 +150,17 @@ export function useScopeParams(withFilters = true): Record<string, string | numb
   if (withFilters) {
     p.date_from = filters.date_from || undefined
     p.date_to = filters.date_to || undefined
-    for (const k of ['instruments', 'setups', 'grades', 'currencies', 'directions', 'tags', 'timeframes', 'styles', 'executions'] as const) {
+    for (const k of [
+      'instruments',
+      'setups',
+      'grades',
+      'currencies',
+      'directions',
+      'tags',
+      'timeframes',
+      'styles',
+      'executions',
+    ] as const) {
       if (filters[k].length) p[k] = filters[k].join(',')
     }
     p.outcome = filters.outcome || undefined
@@ -137,13 +171,11 @@ export function useScopeParams(withFilters = true): Record<string, string | numb
   return p
 }
 
-export function filtersActive(f: Filters): boolean {
-  return Object.entries(f).some(([, v]) => (Array.isArray(v) ? v.length > 0 : Boolean(v)))
+export function filtersActive(filters: Filters): boolean {
+  return Object.entries(filters).some(([, v]) => (Array.isArray(v) ? v.length > 0 : Boolean(v)))
 }
 
-// ---------------------------------------------------------------------------
 // Уведомления
-// ---------------------------------------------------------------------------
 
 export interface Toast {
   id: number
@@ -165,7 +197,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toasts" role="status" aria-live="polite">
         {items.map((t) => (
-          <div key={t.id} className={`toast toast-${t.kind}`} onClick={() => setItems((x) => x.filter((i) => i.id !== t.id))}>
+          <div
+            key={t.id}
+            className={`toast toast-${t.kind}`}
+            onClick={() => setItems((x) => x.filter((i) => i.id !== t.id))}
+          >
             {t.text}
           </div>
         ))}

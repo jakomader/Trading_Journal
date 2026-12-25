@@ -7,7 +7,10 @@ export type PeriodKind = 'week' | 'month' | 'quarter' | 'year'
 export type RepeatUnit = 'day' | 'week' | 'month' | 'year'
 export type HoldingKind = 'stock' | 'bond' | 'fund' | 'crypto' | 'deposit' | 'other'
 
-export interface Brief { id: number; name: string }
+export interface Brief {
+  id: number
+  name: string
+}
 
 export interface Wallet {
   id: number
@@ -59,7 +62,10 @@ export interface Operation {
   amount_rub: number | null
 }
 
-export interface OperationsResp { total: number; items: Operation[] }
+export interface OperationsResp {
+  total: number
+  items: Operation[]
+}
 
 export interface BudgetRow {
   category: string
@@ -117,7 +123,12 @@ export interface Holding {
   archived: boolean
   comment: string | null
   instrument_id: number | null
-  instrument: { symbol: string; exchange: string | null; logo_url: string | null; description: string | null } | null
+  instrument: {
+    symbol: string
+    exchange: string | null
+    logo_url: string | null
+    description: string | null
+  } | null
   quantity: number
   avg_price: number | null
   cost: number
@@ -168,7 +179,14 @@ export interface PeriodsResp {
   goals_total: number
 }
 
-export interface CapitalItem { id: number; name: string; currency: Currency; balance: number; rub: number; kind?: WalletKind }
+export interface CapitalItem {
+  id: number
+  name: string
+  currency: Currency
+  balance: number
+  rub: number
+  kind?: WalletKind
+}
 
 export interface Overview {
   capital: number
@@ -191,7 +209,14 @@ export interface Overview {
     total_usd: number | null
     usd_rate: number
   }
-  month: { start: string; label: string; income: number; expense: number; trading: number; result: number }
+  month: {
+    start: string
+    label: string
+    income: number
+    expense: number
+    trading: number
+    result: number
+  }
   months: PeriodRow[]
   budget: BudgetRow[]
   upcoming: Recurring[]
@@ -199,7 +224,12 @@ export interface Overview {
   start: string
 }
 
-export interface CapitalPoint { start: string; label: string; capital: number; by_currency: Record<string, number> }
+export interface CapitalPoint {
+  start: string
+  label: string
+  capital: number
+  by_currency: Record<string, number>
+}
 
 export interface FinMeta {
   wallet_kinds: Record<WalletKind, string>
@@ -210,5 +240,17 @@ export interface FinMeta {
   goal_defaults: Record<PeriodKind, number>
 }
 
-export interface Milestone { id: number; name: string; target: number; reached: boolean; reached_at: string | null }
-export interface Milestones { capital: number; start: string; items: Milestone[]; done: number; total: number }
+export interface Milestone {
+  id: number
+  name: string
+  target: number
+  reached: boolean
+  reached_at: string | null
+}
+export interface Milestones {
+  capital: number
+  start: string
+  items: Milestone[]
+  done: number
+  total: number
+}

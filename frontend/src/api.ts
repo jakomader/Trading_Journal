@@ -12,8 +12,14 @@ export class ApiError extends Error {
 
 function messageOf(detail: unknown, status: number): string {
   if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) return detail.map((d) => (d && typeof d === 'object' && 'message' in d ? String(d.message) : JSON.stringify(d))).join('; ')
-  if (detail && typeof detail === 'object' && 'message' in detail) return String((detail as { message: string }).message)
+  if (Array.isArray(detail))
+    return detail
+      .map((d) =>
+        d && typeof d === 'object' && 'message' in d ? String(d.message) : JSON.stringify(d),
+      )
+      .join('; ')
+  if (detail && typeof detail === 'object' && 'message' in detail)
+    return String((detail as { message: string }).message)
   return `Ошибка ${status}`
 }
 
@@ -21,16 +27,21 @@ type Params = Record<string, string | number | boolean | null | undefined>
 
 export function qs(params?: Params): string {
   if (!params) return ''
-  const u = new URLSearchParams()
+  const query = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === '' || v === false) continue
-    u.set(k, String(v))
+    query.set(k, String(v))
   }
-  const s = u.toString()
+  const s = query.toString()
   return s ? `?${s}` : ''
 }
 
-async function request<T>(method: string, url: string, body?: unknown, params?: Params): Promise<T> {
+async function request<T>(
+  method: string,
+  url: string,
+  body?: unknown,
+  params?: Params,
+): Promise<T> {
   const init: RequestInit = { method, headers: {} }
   if (body instanceof FormData) {
     init.body = body

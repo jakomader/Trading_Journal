@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Запуск торгового журнала одной командой: миграции БД → (сид) → сервер на http://127.0.0.1:8000."""
+
 from __future__ import annotations
 
 import argparse
@@ -15,7 +16,6 @@ sys.path.insert(0, str(ROOT / "backend"))
 def migrate() -> None:
     from alembic import command
     from alembic.config import Config
-
     from app import config
 
     config.ensure_dirs()
@@ -39,17 +39,31 @@ def seed(path: Path | None = None) -> None:
 
     path = path or config.SAMPLE_XLSX
     with SessionLocal() as session:
-        report = import_excel.import_file(session, path, account_name="Демо (Excel)", apply_settings=True)
-    print(f"Импортировано сделок: {report['imported']}, пропущено дублей: {report['duplicates_skipped']}, "
-          f"ошибок: {len(report['errors'])} → счёт «{report['account_name']}»")
+        report = import_excel.import_file(
+            session, path, account_name="Демо (Excel)", apply_settings=True
+        )
+    print(
+        f"Импортировано сделок: {report['imported']}, пропущено дублей: {report['duplicates_skipped']}, "
+        f"ошибок: {len(report['errors'])} → счёт «{report['account_name']}»"
+    )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Торговый журнал")
-    parser.add_argument("--seed", action="store_true", help="импортировать демо-данные из samples/*.xlsx")
-    parser.add_argument("--seed-only", action="store_true", help="только импорт демо-данных, без запуска сервера")
-    parser.add_argument("--browser", action="store_true", help="открыть журнал в браузере после запуска")
-    parser.add_argument("--no-browser", action="store_true", help="не открывать браузер (по умолчанию и так не открывается)")
+    parser.add_argument(
+        "--seed", action="store_true", help="импортировать демо-данные из samples/*.xlsx"
+    )
+    parser.add_argument(
+        "--seed-only", action="store_true", help="только импорт демо-данных, без запуска сервера"
+    )
+    parser.add_argument(
+        "--browser", action="store_true", help="открыть журнал в браузере после запуска"
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="не открывать браузер (по умолчанию и так не открывается)",
+    )
     parser.add_argument("--reload", action="store_true", help="режим разработки (автоперезагрузка)")
     args = parser.parse_args()
 
@@ -70,8 +84,14 @@ def main() -> None:
 
     import uvicorn
 
-    uvicorn.run("app.main:app", host=config.HOST, port=config.PORT, reload=args.reload,
-                reload_dirs=[str(ROOT / "backend")] if args.reload else None, log_level="info")
+    uvicorn.run(
+        "app.main:app",
+        host=config.HOST,
+        port=config.PORT,
+        reload=args.reload,
+        reload_dirs=[str(ROOT / "backend")] if args.reload else None,
+        log_level="info",
+    )
 
 
 if __name__ == "__main__":

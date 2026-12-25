@@ -44,28 +44,28 @@ export function useChartTokens(): ChartTokens {
   )
 }
 
-/** Общие настройки осей/сетки/подсказок — тонкие линии, приглушённые подписи. */
-export function baseOption(t: ChartTokens): echarts.EChartsOption {
+/** Общие настройки осей/сетки/подсказок - тонкие линии, приглушённые подписи. */
+export function baseOption(tokens: ChartTokens): echarts.EChartsOption {
   return {
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: "'Sofia Sans Variable', system-ui, sans-serif", color: t.text2 },
+    textStyle: { fontFamily: "'Sofia Sans Variable', system-ui, sans-serif", color: tokens.text2 },
     grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
     tooltip: {
-      backgroundColor: t.surface2,
-      borderColor: t.grid,
-      textStyle: { color: t.text, fontSize: 13 },
+      backgroundColor: tokens.surface2,
+      borderColor: tokens.grid,
+      textStyle: { color: tokens.text, fontSize: 13 },
       extraCssText: 'border-radius:2px;box-shadow:none;',
     },
     animationDuration: 300,
   }
 }
 
-export function axisStyle(t: ChartTokens) {
+export function axisStyle(tokens: ChartTokens) {
   return {
-    axisLine: { lineStyle: { color: t.axis } },
+    axisLine: { lineStyle: { color: tokens.axis } },
     axisTick: { show: false },
-    axisLabel: { color: t.muted, fontSize: 12 },
-    splitLine: { show: true, lineStyle: { color: t.grid, type: 'solid' as const } },
+    axisLabel: { color: tokens.muted, fontSize: 12 },
+    splitLine: { show: true, lineStyle: { color: tokens.grid, type: 'solid' as const } },
   }
 }
 
@@ -87,10 +87,10 @@ export function EChart({ option, height = 280, onClick, ariaLabel }: Props) {
     const c = echarts.init(el.current, undefined, { renderer: 'canvas' })
     chart.current = c
     c.on('click', (p) => clickRef.current?.(p as echarts.ECElementEvent))
-    const ro = new ResizeObserver(() => c.resize())
-    ro.observe(el.current)
+    const observer = new ResizeObserver(() => c.resize())
+    observer.observe(el.current)
     return () => {
-      ro.disconnect()
+      observer.disconnect()
       c.dispose()
       chart.current = null
     }
@@ -134,8 +134,12 @@ export function ChartCard({
           {right}
           {table && (
             <div className="seg" role="tablist" aria-label="Вид">
-              <button className={!asTable ? 'on' : ''} onClick={() => setAsTable(false)}>График</button>
-              <button className={asTable ? 'on' : ''} onClick={() => setAsTable(true)}>Таблица</button>
+              <button className={!asTable ? 'on' : ''} onClick={() => setAsTable(false)}>
+                График
+              </button>
+              <button className={asTable ? 'on' : ''} onClick={() => setAsTable(true)}>
+                Таблица
+              </button>
             </div>
           )}
         </div>
@@ -154,11 +158,21 @@ export function ChartCard({
         <div className="chart-table">
           <table className="table">
             <thead>
-              <tr>{table.columns.map((c) => <th key={c}>{c}</th>)}</tr>
+              <tr>
+                {table.columns.map((c) => (
+                  <th key={c}>{c}</th>
+                ))}
+              </tr>
             </thead>
             <tbody>
               {table.rows.map((r, i) => (
-                <tr key={i}>{r.map((v, j) => <td key={j} className={j ? 'num' : ''}>{v}</td>)}</tr>
+                <tr key={i}>
+                  {r.map((v, j) => (
+                    <td key={j} className={j ? 'num' : ''}>
+                      {v}
+                    </td>
+                  ))}
+                </tr>
               ))}
             </tbody>
           </table>

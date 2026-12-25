@@ -35,13 +35,20 @@ import RecurringPage from './pages/fin/Recurring'
 import Wallets from './pages/fin/Wallets'
 import { AppProvider, ToastProvider } from './store'
 
-const qc = new QueryClient({
-  defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false, retry: 1, placeholderData: (prev: unknown) => prev } },
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      refetchOnWindowFocus: false,
+      retry: 1,
+      placeholderData: (prev: unknown) => prev,
+    },
+  },
 })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={qc}>
+    <QueryClientProvider client={queryClient}>
       <AppProvider>
         <ToastProvider>
           <BrowserRouter>

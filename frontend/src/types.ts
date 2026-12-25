@@ -346,7 +346,14 @@ export interface Note {
   last_used: string | null
   void_reason?: string | null
   plan?: {
-    trades: { id: number; label: string; direction: Direction; status: TradeStatus; r: number | null; side: 'with' | 'against' | null }[]
+    trades: {
+      id: number
+      label: string
+      direction: Direction
+      status: TradeStatus
+      r: number | null
+      side: 'with' | 'against' | null
+    }[]
     closed: { trades: number; sum_r: number; wins: number }
     with: { trades: number; sum_r: number; wins: number }
     against: { trades: number; sum_r: number; wins: number }
@@ -392,37 +399,120 @@ export interface LiveItem {
   r?: number | null
 }
 
-export interface LiveResp { items: LiveItem[]; ttl: number; error: string | null }
+export interface LiveResp {
+  items: LiveItem[]
+  ttl: number
+  error: string | null
+}
 
 export interface RHeadline {
-  trades: number; wins: number; losses: number; be: number; sum_r: number; pnl: number; ev: number; win_rate: number
-  breakeven_win_rate: number | null; payoff: number | null; avg_win_r: number; avg_loss_r: number; profit_factor: number | null
-  drawdown: { r: number; from: string | null; to: string | null; recovered: boolean }; loss_streak: number
-  mistakes: number; broke_rule: number; broke_rule_r: number; overrun: number; overrun_r: number
-  best: { id: number; r: number; label: string } | null; worst: { id: number; r: number; label: string } | null
+  trades: number
+  wins: number
+  losses: number
+  be: number
+  sum_r: number
+  pnl: number
+  ev: number
+  win_rate: number
+  breakeven_win_rate: number | null
+  payoff: number | null
+  avg_win_r: number
+  avg_loss_r: number
+  profit_factor: number | null
+  drawdown: { r: number; from: string | null; to: string | null; recovered: boolean }
+  loss_streak: number
+  mistakes: number
+  broke_rule: number
+  broke_rule_r: number
+  overrun: number
+  overrun_r: number
+  best: { id: number; r: number; label: string } | null
+  worst: { id: number; r: number; label: string } | null
 }
-export interface RBar { id: number; r: number; outcome: string; day: string; label: string }
-export interface RBucket { name: string; count: number; share: number; sum_r: number }
+export interface RBar {
+  id: number
+  r: number
+  outcome: string
+  day: string
+  label: string
+}
+export interface RBucket {
+  name: string
+  count: number
+  share: number
+  sum_r: number
+}
 export interface RDist {
   points: { id: number; r: number; outcome: string; label: string }[]
-  losses: RBucket[]; wins: RBucket[]; losses_total: { count: number; sum_r: number }; wins_total: { count: number; sum_r: number }
-  be: { count: number; sum_r: number }; stop_edge: number
+  losses: RBucket[]
+  wins: RBucket[]
+  losses_total: { count: number; sum_r: number }
+  wins_total: { count: number; sum_r: number }
+  be: { count: number; sum_r: number }
+  stop_edge: number
 }
-export interface RDay { date: string; r: number; pnl: number; trades: number }
+export interface RDay {
+  date: string
+  r: number
+  pnl: number
+  trades: number
+}
 export interface RStatsResp {
-  currency: Currency; headline: RHeadline; distribution: RDist; bars: RBar[]
+  currency: Currency
+  headline: RHeadline
+  distribution: RDist
+  bars: RBar[]
   weekday: { day: string; trades: number; ev: number; sum_r: number; win_rate: number }[]
-  breakeven: Record<'moved' | 'kept', { trades: number; ev: number; sum_r: number; win_rate: number; be_share: number }>
+  breakeven: Record<
+    'moved' | 'kept',
+    { trades: number; ev: number; sum_r: number; win_rate: number; be_share: number }
+  >
 }
 export interface ShelfPeriod {
-  kind: 'month' | 'quarter'; start: string; end: string; label: string; running: boolean; trades: number; wins: number
-  losses: number; be: number; open: number; win_rate: number; sum_r: number; ev: number; pnl: number; path: number[]
-  trading_days: number; cards: number; has_conclusions: boolean; months?: ShelfPeriod[]
+  kind: 'month' | 'quarter'
+  start: string
+  end: string
+  label: string
+  running: boolean
+  trades: number
+  wins: number
+  losses: number
+  be: number
+  open: number
+  win_rate: number
+  sum_r: number
+  ev: number
+  pnl: number
+  path: number[]
+  trading_days: number
+  cards: number
+  has_conclusions: boolean
+  months?: ShelfPeriod[]
 }
 export interface PropStatus {
-  balance: number; start: number; open_risk: number
-  daily?: { limit: number; realized: number; used: number; left: number; share: number | null; state: string; tz: string; day_start: number }
-  max_loss?: { kind: string; amount: number; floor: number; high: number; room: number; room_at_stops: number; share: number | null; state: string }
+  balance: number
+  start: number
+  open_risk: number
+  daily?: {
+    limit: number
+    realized: number
+    used: number
+    left: number
+    share: number | null
+    state: string
+    tz: string
+    day_start: number
+  }
+  max_loss?: {
+    kind: string
+    amount: number
+    floor: number
+    high: number
+    room: number
+    room_at_stops: number
+    share: number | null
+    state: string
+  }
   target?: { amount: number; made: number; share: number | null; state: string }
   days?: { min: number; done: number; state: string }
 }
