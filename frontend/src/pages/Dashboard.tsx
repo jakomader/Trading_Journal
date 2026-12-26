@@ -132,7 +132,7 @@ export default function Dashboard() {
         <Loading />
       ) : summary.trades === 0 && !summary.filtered ? (
         <Empty>
-          <p>Сделок пока нет. Запишите первую: хватит инструмента, риска и результата.</p>
+          <p>Сделок пока нет. Запишите первую: хватит инструмента, оценки сетапа и результата.</p>
           <button className="btn btn-primary" onClick={() => nav('/trades/new')}>
             Записать сделку
           </button>
