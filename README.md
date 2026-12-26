@@ -5,6 +5,10 @@
 
 ![Короткий обзор журнала](docs/media/preview.gif)
 
+
+https://github.com/user-attachments/assets/0fe476e1-d00d-493f-89d3-08750b727789
+
+
 [Скачать полное видео](https://github.com/jakomader/Trading_Journal/raw/main/docs/media/demo.mp4) (3 минуты, со звуком, 10 МБ).
 Данные в видео и на скриншотах вымышленные.
 
