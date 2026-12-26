@@ -14,7 +14,7 @@ import { useLimits } from '../components/Layout'
 import LimitBanner from '../components/LimitBanner'
 import { Empty, GradeBadge, Loading, Stat } from '../components/ui'
 import { fmtDuration, money, num, pct, rMult } from '../format'
-import { useAccounts, useCurrentAccount, useScopeParams } from '../store'
+import { useAccounts, useApp, useCurrentAccount, useScopeParams } from '../store'
 import type { LimitsStatus, Summary } from '../types'
 
 function EquityMini({ data, ccy }: { data: Summary; ccy: Summary['currency'] }) {
@@ -91,12 +91,15 @@ function TradeHero({ summary, limits }: { summary: Summary; limits: LimitsStatus
 
 export default function Dashboard() {
   const params = useScopeParams()
+  const { accountId } = useApp()
   const accounts = useAccounts()
   const limits = useLimits()
   const nav = useNavigate()
   const query = useQuery({
     queryKey: ['summary', params],
     queryFn: () => api.get<Summary>('/api/stats/summary', params),
+    // счёт ещё не загружен - иначе на миг показались бы цифры всех счетов
+    enabled: accountId === null || accounts.data !== undefined,
   })
 
   if (accounts.data && accounts.data.length === 0) {

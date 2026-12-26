@@ -206,7 +206,10 @@ export default function DisciplineStats() {
           ) : (
             <>
               <div className="row" style={{ alignItems: 'baseline', marginBottom: 10 }}>
-                <span style={{ font: '700 27px/1.1 var(--display)' }} className="num">
+                <span
+                  style={{ font: '700 27px/1.1 var(--display)', whiteSpace: 'nowrap' }}
+                  className="num"
+                >
                   {pct(checklist.discipline, 0)}
                 </span>
                 <span className="muted small">сделок — все правила соблюдены</span>
@@ -267,7 +270,7 @@ export default function DisciplineStats() {
             <>
               <div className="row" style={{ alignItems: 'baseline', marginBottom: 10 }}>
                 <span
-                  style={{ font: '700 27px/1.1 var(--display)' }}
+                  style={{ font: '700 27px/1.1 var(--display)', whiteSpace: 'nowrap' }}
                   className={`num ${mistakes.total_cost > 0 ? 'neg' : ''}`}
                 >
                   {money(-mistakes.total_cost, ccy, { int: true })}
