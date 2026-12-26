@@ -92,7 +92,7 @@ export default function Periods() {
             value: Math.round(r.result),
             itemStyle: {
               color: r.result >= 0 ? tokens.series[0] : tokens.series[1],
-              borderRadius: 0,
+              borderRadius: 4,
             },
           })),
         },
@@ -121,9 +121,7 @@ export default function Periods() {
     <>
       <div className="page-head">
         <h1>Периоды и цели</h1>
-        <span className="sub">
-          как листы «Неделя / Квартал / Год» книги: доходы − расходы + трейдинг = итог
-        </span>
+        <span className="sub">сколько остаётся после расходов и сходится ли это с целью</span>
       </div>
       <div className="tabs">
         {(Object.keys(PERIOD_RU) as PeriodKind[]).map((k) => (

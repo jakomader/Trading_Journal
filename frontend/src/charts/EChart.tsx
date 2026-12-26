@@ -54,9 +54,10 @@ export function baseOption(tokens: ChartTokens): echarts.EChartsOption {
       backgroundColor: tokens.surface2,
       borderColor: tokens.grid,
       textStyle: { color: tokens.text, fontSize: 13 },
-      extraCssText: 'border-radius:2px;box-shadow:none;',
+      extraCssText: 'border-radius:10px;box-shadow:none;',
     },
-    animationDuration: 300,
+    animationDuration: 700,
+    animationEasing: 'cubicOut' as const,
   }
 }
 

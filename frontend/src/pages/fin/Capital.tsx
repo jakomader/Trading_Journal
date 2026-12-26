@@ -1,11 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { Play } from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api'
 import { axisStyle, baseOption, ChartCard, EChart, useChartTokens } from '../../charts/EChart'
+import Buddy from '../../components/Buddy'
+import FirstSteps from '../../components/FirstSteps'
 import GoalPath from '../../components/fin/GoalPath'
-import { Empty, Loading, Stat } from '../../components/ui'
+import Greeting from '../../components/Greeting'
+import Landscape from '../../components/Landscape'
+import { CountUp, Fold } from '../../components/motion'
+import { Loading, Stat } from '../../components/ui'
 import { PERIOD_RU, useRefreshFin, WALLET_KIND_RU } from '../../finStore'
 import type { CapitalItem, CapitalPoint, Overview, PeriodKind, PeriodRow } from '../../finTypes'
 import { fmtDate, money, num, pct } from '../../format'
@@ -98,7 +103,7 @@ function Composition({ overview }: { overview: Overview }) {
               {money(v, c as 'RUB')}
             </span>
           ))}
-        <span>· USD/RUB {num(parts.usd_rate, 2)} · USDT = USD</span>
+        <span>USD/RUB {num(parts.usd_rate, 2)} · USDT = USD</span>
       </div>
     </div>
   )
@@ -194,20 +199,20 @@ function MonthsChart({ months }: { months: PeriodRow[] }) {
           type: 'bar' as const,
           name: 'Доходы',
           data: months.map((m) => Math.round(m.income_total)),
-          itemStyle: { color: tokens.series[0], borderRadius: 0 },
+          itemStyle: { color: tokens.series[0], borderRadius: 4 },
           barGap: '10%',
         },
         {
           type: 'bar' as const,
           name: 'Расходы',
           data: months.map((m) => Math.round(m.expense_total)),
-          itemStyle: { color: tokens.series[1], borderRadius: 0 },
+          itemStyle: { color: tokens.series[1], borderRadius: 4 },
         },
         {
           type: 'bar' as const,
           name: 'Трейдинг',
           data: months.map((m) => Math.round(m.trading)),
-          itemStyle: { color: tokens.series[2], borderRadius: 0 },
+          itemStyle: { color: tokens.series[2], borderRadius: 4 },
         },
       ],
     }),
@@ -379,6 +384,75 @@ function UpcomingCard({ items }: { items: Overview['upcoming'] }) {
   )
 }
 
+/** Одно главное, что стоит знать сегодня: сначала то, что требует внимания. */
+function todayNote(overview: Overview): ReactNode {
+  const overdue = overview.upcoming.find((r) => r.overdue)
+  if (overdue)
+    return (
+      <>
+        Просрочен платёж «{overdue.name}». <Link to="/fin/recurring">Открыть</Link>
+      </>
+    )
+  const over = overview.budget.find((b) => b.status === 'over' && b.budget !== null)
+  if (over)
+    return (
+      <>
+        Бюджет «{over.category}» превышен на{' '}
+        {money(over.spent - (over.budget ?? 0), 'RUB', { int: true })}.{' '}
+        <Link to="/fin/budgets">Посмотреть</Link>
+      </>
+    )
+  const { goal, result } = overview.current.month
+  if (!goal) return 'Всё спокойно: просроченных платежей нет.'
+  return result >= goal
+    ? 'Цель сбережений на месяц выполнена.'
+    : `До цели месяца осталось ${money(goal - result, 'RUB', { int: true })}.`
+}
+
+function MoneyHero({ overview }: { overview: Overview }) {
+  const query = useQuery({
+    queryKey: ['fin', 'capital', 'week'],
+    queryFn: () => api.get<CapitalPoint[]>('/api/fin/capital', { kind: 'week' }),
+  })
+  const points = useMemo(
+    () => (query.data ?? []).map((p) => ({ label: p.label, value: p.capital })),
+    [query.data],
+  )
+  const { month } = overview
+  const rub = (v: number) => money(v, 'RUB', { int: true })
+  const signed = (v: number) => money(v, 'RUB', { sign: true, int: true })
+  return (
+    <>
+      <Landscape id="money" points={points} format={rub}>
+        <Greeting />
+        <h1 className="land-value">
+          <CountUp value={overview.capital} format={rub} />
+        </h1>
+        <p className="land-label">
+          капитал
+          {overview.parts.total_usd !== null &&
+            `, это ${money(overview.parts.total_usd, 'USD', { int: true })}`}
+        </p>
+        <p className="land-note">{todayNote(overview)}</p>
+      </Landscape>
+      <div className="stats-grid under-land">
+        <Stat
+          label={`Итог за ${month.label.toLowerCase()}`}
+          value={<CountUp value={month.result} format={signed} />}
+          cls={month.result >= 0 ? 'pos' : 'neg'}
+        />
+        <Stat label="Доходы" value={<CountUp value={month.income} format={rub} />} />
+        <Stat label="Расходы" value={<CountUp value={month.expense} format={rub} />} />
+        <Stat
+          label="Трейдинг"
+          value={<CountUp value={month.trading} format={signed} />}
+          cls={month.trading >= 0 ? 'pos' : 'neg'}
+        />
+      </div>
+    </>
+  )
+}
+
 export default function Capital() {
   const query = useQuery({
     queryKey: ['fin', 'overview'],
@@ -391,134 +465,105 @@ export default function Capital() {
     overview.parts.wallets.length === 0 &&
     overview.parts.trading.length === 0 &&
     overview.parts.investments.length === 0
-  const month = overview.month
   return (
     <>
-      <div className="page-head">
-        <h1>Капитал</h1>
-        <span className="sub">кошельки, торговые счета и инвестиции · в рублях по курсу ЦБ</span>
-      </div>
       {empty ? (
-        <Empty>
-          <p>
-            Капитал пока пуст. Создайте кошелёк (карта, наличные, счёт) или импортируйте книгу
-            «Личные финансы».
-          </p>
-          <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
-            <button className="btn btn-primary" onClick={() => nav('/fin/wallets?new=1')}>
+        <>
+          <div className="empty empty-page">
+            <Buddy size={170} wave />
+            <h1>Журнал готов</h1>
+            <p>
+              Начните с кошелька: это может быть карта, наличные или счёт. Книгу «Личные финансы»
+              можно <Link to="/import">загрузить из Excel</Link>.
+            </p>
+            <button className="btn btn-primary btn-lg" onClick={() => nav('/fin/wallets?new=1')}>
               Создать кошелёк
             </button>
-            <button className="btn" onClick={() => nav('/import')}>
-              Импорт из Excel
-            </button>
           </div>
-        </Empty>
+          <FirstSteps />
+        </>
       ) : (
-        <div className={`split ${query.isFetching ? 'loading-fade' : ''}`}>
-          <div className="stack">
-            <div className="stats-grid">
-              <Stat
-                big
-                label="Капитал"
-                value={money(overview.capital, 'RUB', { int: true })}
-                foot={
-                  overview.parts.total_usd !== null
-                    ? `≈ ${money(overview.parts.total_usd, 'USD', { int: true })}`
-                    : undefined
-                }
-              />
-              <Stat
-                big
-                label={`Итог за ${month.label.toLowerCase()}`}
-                value={money(month.result, 'RUB', { sign: true, int: true })}
-                cls={month.result >= 0 ? 'pos' : 'neg'}
-                foot={`доходы ${money(month.income, 'RUB', { int: true })} · расходы ${money(month.expense, 'RUB', { int: true })}`}
-              />
-              <Stat
-                big
-                label="Трейдинг за месяц"
-                value={money(month.trading, 'RUB', { sign: true, int: true })}
-                cls={month.trading >= 0 ? 'pos' : 'neg'}
-                foot={<Link to="/trading">дашборд трейдинга →</Link>}
-              />
-              <Stat
-                big
-                label="Норма сбережений"
-                value={pct(overview.savings_rate, 1)}
-                foot={`накоплено ${money(overview.net_savings)} с ${fmtDate(overview.start)}`}
-              />
-            </div>
-            <GoalPath />
-            <CapitalChart />
-            <MonthsChart months={overview.months} />
-            <div className="grid grid-2">
-              <div className="card">
-                <div className="card-head">
-                  <h3>За всё время</h3>
-                </div>
-                <div className="kv">
-                  <span>Капитал на старте учёта</span>
-                  <span>{money(overview.initial_capital)}</span>
-                  <span>Доходы</span>
-                  <span className="pos">{money(overview.income_total)}</span>
-                  <span>Расходы</span>
-                  <span className="neg">{money(overview.expense_total)}</span>
-                  <span>Результат трейдинга</span>
-                  <span className={overview.trading >= 0 ? 'pos' : 'neg'}>
-                    {money(overview.trading, 'RUB', { sign: true })}
-                  </span>
-                  {Object.entries(overview.trading_by).map(([k, v]) => (
-                    <Fragment key={k}>
-                      <span>&nbsp;&nbsp;· {k}</span>
-                      <span className={v >= 0 ? 'pos' : 'neg'}>
-                        {money(v, 'RUB', { sign: true })}
+        <>
+          <MoneyHero overview={overview} />
+          <div className={`split ${query.isFetching ? 'loading-fade' : ''}`}>
+            <div className="stack">
+              <FirstSteps />
+              <GoalPath />
+              <MonthsChart months={overview.months} />
+              <Fold id="capital" title="Подробнее о капитале">
+                <CapitalChart />
+                <div className="grid grid-2">
+                  <div className="card">
+                    <div className="card-head">
+                      <h3>За всё время</h3>
+                    </div>
+                    <div className="kv">
+                      <span>Капитал на старте учёта</span>
+                      <span>{money(overview.initial_capital)}</span>
+                      <span>Доходы</span>
+                      <span className="pos">{money(overview.income_total)}</span>
+                      <span>Расходы</span>
+                      <span className="neg">{money(overview.expense_total)}</span>
+                      <span>Результат трейдинга</span>
+                      <span className={overview.trading >= 0 ? 'pos' : 'neg'}>
+                        {money(overview.trading, 'RUB', { sign: true })}
                       </span>
-                    </Fragment>
-                  ))}
-                  <span>Чистые накопления</span>
-                  <span>{money(overview.net_savings)}</span>
+                      {Object.entries(overview.trading_by).map(([k, v]) => (
+                        <Fragment key={k}>
+                          <span>&nbsp;&nbsp;· {k}</span>
+                          <span className={v >= 0 ? 'pos' : 'neg'}>
+                            {money(v, 'RUB', { sign: true })}
+                          </span>
+                        </Fragment>
+                      ))}
+                      <span>Норма сбережений</span>
+                      <span>{pct(overview.savings_rate, 1)}</span>
+                      <span>Чистые накопления</span>
+                      <span>{money(overview.net_savings)}</span>
+                    </div>
+                  </div>
+                  <div className="card">
+                    <div className="card-head">
+                      <h3>Расходы по категориям</h3>
+                      <span className="hint">всё время</span>
+                    </div>
+                    <div className="stack" style={{ gap: 7 }}>
+                      {Object.entries(overview.expense)
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, 8)
+                        .map(([k, v]) => (
+                          <div key={k}>
+                            <div className="row small">
+                              <span>{k}</span>
+                              <span className="grow" />
+                              <span className="num">{money(v)}</span>
+                            </div>
+                            <div className="progress" style={{ height: 6, marginTop: 4 }}>
+                              <span
+                                style={{
+                                  width: `${(v / (overview.expense_total || 1)) * 100}%`,
+                                  background: 'var(--s2)',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      {overview.expense_total === 0 && (
+                        <span className="muted small">Расходов нет</span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="card">
-                <div className="card-head">
-                  <h3>Расходы по категориям</h3>
-                  <span className="hint">всё время</span>
-                </div>
-                <div className="stack" style={{ gap: 7 }}>
-                  {Object.entries(overview.expense)
-                    .sort((a, b) => b[1] - a[1])
-                    .slice(0, 8)
-                    .map(([k, v]) => (
-                      <div key={k}>
-                        <div className="row small">
-                          <span>{k}</span>
-                          <span className="grow" />
-                          <span className="num">{money(v)}</span>
-                        </div>
-                        <div className="progress" style={{ height: 6, marginTop: 4 }}>
-                          <span
-                            style={{
-                              width: `${(v / (overview.expense_total || 1)) * 100}%`,
-                              background: 'var(--s2)',
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  {overview.expense_total === 0 && (
-                    <span className="muted small">Расходов нет</span>
-                  )}
-                </div>
-              </div>
+              </Fold>
+            </div>
+            <div className="stack">
+              <Composition overview={overview} />
+              <GoalsCard cur={overview.current} />
+              <BudgetCard items={overview.budget} />
+              <UpcomingCard items={overview.upcoming} />
             </div>
           </div>
-          <div className="stack">
-            <Composition overview={overview} />
-            <GoalsCard cur={overview.current} />
-            <BudgetCard items={overview.budget} />
-            <UpcomingCard items={overview.upcoming} />
-          </div>
-        </div>
+        </>
       )}
     </>
   )

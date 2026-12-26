@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { money, pct, rMult } from '../format'
+import Buddy from './Buddy'
 import type { Currency, Grade, Instrument, LimitState, Outcome } from '../types'
 
 export function Stat({
@@ -292,6 +293,27 @@ export function MultiSelect({
   )
 }
 
+/** Закрывает всплывающий список щелчком мимо и клавишей Escape. */
+export function useClickAway(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+  close: () => void,
+) {
+  useEffect(() => {
+    if (!active) return
+    const onMouseDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) close()
+    }
+    const onKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [ref, active, close])
+}
+
 export function Loading() {
   return (
     <div className="empty">
@@ -300,6 +322,12 @@ export function Loading() {
   )
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>
+/** Пустое место. `plain` - без персонажа, для небольших блоков внутри карточек. */
+export function Empty({ children, plain }: { children: ReactNode; plain?: boolean }) {
+  return (
+    <div className="empty">
+      {!plain && <Buddy size={120} wave />}
+      <div>{children}</div>
+    </div>
+  )
 }

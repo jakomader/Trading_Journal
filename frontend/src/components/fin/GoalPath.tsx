@@ -15,6 +15,7 @@ import { parseNum } from '../../finStore'
 import type { Milestone, Milestones } from '../../finTypes'
 import { fmtDate, money, num, pct, plural } from '../../format'
 import { useToast } from '../../store'
+import Buddy from '../Buddy'
 import { Modal } from '../ui'
 
 /* Цель по капиталу: извилистый путь от старта через флажки-этапы, пройденная часть дорисовывается,
@@ -142,12 +143,6 @@ function PathSvg({ data, width }: { data: Milestones; width: number }) {
     return () => cancelAnimationFrame(raf)
   }, [goal])
   const marker = g.at(progress)
-  // подпись «вы здесь» - с той стороны дороги, где нет подписи ближайшего флажка
-  const near = g.nodes.reduce(
-    (b, p, i) => (Math.abs(p.x - marker.x) < Math.abs(g.nodes[b].x - marker.x) ? i : b),
-    0,
-  )
-  const hereBelow = near > 0 && g.nodes[near].y < H / 2 + 4
   const nextIdx = data.items.findIndex((m) => !m.reached)
   return (
     <svg
@@ -210,14 +205,8 @@ function PathSvg({ data, width }: { data: Milestones; width: number }) {
         )
       })}
       <g className="gp-me" transform={`translate(${marker.x} ${marker.y})`}>
-        <circle r={10} className="gp-pulse" />
-        <circle r={8} className="gp-marker" />
-        <g className="gp-here" transform={`translate(0 ${hereBelow ? 26 : -26})`}>
-          <rect x={-31} y={-10} width={62} height={20} />
-          <text y={4} textAnchor="middle">
-            вы здесь
-          </text>
-        </g>
+        <circle r={18} className="gp-marker" />
+        <Buddy face size={25} x={-13.6} y={-13.5} />
         <title>{`Вы здесь: ${money(data.capital, 'RUB', { int: true })}`}</title>
       </g>
     </svg>
@@ -455,10 +444,6 @@ export default function GoalPath() {
       </div>
       {data && data.total > 0 && (
         <div className="row small gp-foot">
-          <span>
-            Сейчас <b className="num">{money(data.capital, 'RUB', { int: true })}</b>
-          </span>
-          <span className="grow" />
           {next ? (
             <span className="muted">
               до «{next.name}» осталось{' '}

@@ -211,7 +211,7 @@ export default function Investments() {
     <>
       <div className="page-head">
         <h1>Инвестиции</h1>
-        <span className="sub">долгосрочный портфель: акции, облигации, фонды, вклады</span>
+        <span className="sub">акции, облигации, фонды и вклады</span>
         <div className="actions">
           <button className="btn" onClick={refreshPrices} disabled={busy}>
             <RefreshCw size={14} /> Обновить цены

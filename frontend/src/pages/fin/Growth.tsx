@@ -743,8 +743,13 @@ export default function Growth() {
         </span>
         <div className="actions">
           {/* посмотреть салют в любой момент */}
-          <button className="btn btn-ghost" onClick={() => setParty('preview')}>
-            <PartyPopper size={15} /> Проверить салют
+          <button
+            className="icon-btn quiet"
+            onClick={() => setParty('preview')}
+            title="Проверить салют"
+            aria-label="Проверить салют"
+          >
+            <PartyPopper size={17} />
           </button>
           <button className="btn btn-primary" onClick={() => setEdit(true)}>
             <Target size={15} /> Цель дохода

@@ -148,6 +148,7 @@ function HabitModal({ habit, onClose }: { habit?: Habit; onClose: () => void }) 
   }
   const done = () => {
     queryClient.invalidateQueries({ queryKey: ['habits'] })
+    queryClient.invalidateQueries({ queryKey: ['profile'] })
     onClose()
   }
   const save = async () => {
@@ -912,7 +913,6 @@ export default function Planner() {
     <>
       <div className="page-head">
         <h1>Привычки и задачи</h1>
-        <span className="sub">распорядок дня, трекер привычек и список дел</span>
         <div className="actions">
           <button className="btn" onClick={() => setEdit('new')}>
             <Plus size={15} /> Привычка

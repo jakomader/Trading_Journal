@@ -482,7 +482,6 @@ function Head() {
   return (
     <div className="page-head">
       <h1>Графики</h1>
-      <span className="sub">все графики учитывают фильтры</span>
     </div>
   )
 }

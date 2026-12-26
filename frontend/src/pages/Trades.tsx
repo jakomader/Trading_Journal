@@ -204,10 +204,7 @@ export default function Trades() {
     <>
       <div className="page-head">
         <h1>Журнал сделок</h1>
-        <span className="sub">
-          {list.data ? `${list.data.total} сделок` : ''} · ↑↓ / j k — выбор, Enter — открыть, Пробел
-          — скрины
-        </span>
+        <span className="sub">{list.data ? `${list.data.total} сделок` : ''}</span>
         <div className="actions">
           <div className="seg" aria-label="Вид">
             <button

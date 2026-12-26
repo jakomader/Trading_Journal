@@ -131,7 +131,6 @@ export default function FinSettings() {
     <>
       <div className="page-head">
         <h1>Настройки финансов</h1>
-        <span className="sub">категории, цели сбережений по умолчанию, бюджеты</span>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head">

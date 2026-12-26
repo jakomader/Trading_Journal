@@ -5,8 +5,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import RichEditor from '../components/RichEditor'
 import { InstrumentLabel, Loading } from '../components/ui'
-import { useApp, useSettings, useToast } from '../store'
-import { THEMES } from '../themes'
+import { useSettings, useToast } from '../store'
 import type { Currency, DictItem, Instrument, NoteType } from '../types'
 
 function General() {
@@ -465,35 +464,6 @@ function Templates() {
   )
 }
 
-function ThemeSection() {
-  const { theme, setTheme } = useApp()
-  return (
-    <div className="card">
-      <div className="card-head">
-        <h3>Тема оформления</h3>
-        <span className="hint">хранится в этом браузере; также кнопка с палитрой в левом меню</span>
-      </div>
-      <div className="row wrap">
-        {THEMES.map((t) => (
-          <button
-            key={t.id}
-            className={`theme-opt theme-card ${theme === t.id ? 'on' : ''}`}
-            onClick={() => setTheme(t.id)}
-            aria-pressed={theme === t.id}
-          >
-            <span className="theme-sw" style={{ background: t.swatch[0] }}>
-              <i style={{ background: t.swatch[1] }} />
-              <i style={{ background: t.swatch[2] }} />
-              <i style={{ background: t.swatch[3] }} />
-            </span>
-            {t.name}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export default function SettingsPage() {
   return (
     <>
@@ -501,7 +471,6 @@ export default function SettingsPage() {
         <h1>Настройки</h1>
       </div>
       <div className="stack">
-        <ThemeSection />
         <General />
         <CommonRules />
         <div className="grid grid-3">
@@ -544,13 +513,11 @@ export default function SettingsPage() {
             <span>
               <kbd>/</kbd>
             </span>
-            <span>Переход: капитал / операции / кошельки / бюджеты / периоды</span>
+            <span>Переход: обзор денег / операции / кошельки / бюджеты / периоды</span>
             <span>
               <kbd>g</kbd> затем <kbd>k</kbd> <kbd>o</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>p</kbd>
             </span>
-            <span>
-              Переход: дашборд трейдинга / сделки / статистика / графики / лимиты / заметки
-            </span>
+            <span>Переход: обзор трейдинга / сделки / статистика / графики / лимиты / заметки</span>
             <span>
               <kbd>g</kbd> затем <kbd>d</kbd> <kbd>t</kbd> <kbd>s</kbd> <kbd>c</kbd> <kbd>l</kbd>{' '}
               <kbd>n</kbd>

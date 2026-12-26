@@ -134,6 +134,18 @@ class SettingsIn(BaseModel):
     common_rules: list[str] | None = None
 
 
+class ProfileIn(BaseModel):
+    """Меняются только переданные поля."""
+
+    name: str = Field(default="", max_length=40)
+    hero: Literal["fox", "bear", "bull", "owl"] = "fox"
+    color: Literal["red", "ochre", "blue", "sky", "brown"] = "red"
+    item: Literal["cap", "backpack", "glasses", "hat", "headphones", "scarf"] | None = None
+    sections: Literal["both", "money", "trade"] = "both"
+    tour_done: bool = False
+    steps_hidden: bool = False
+
+
 class AccountIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     base_currency: Currency = "RUB"

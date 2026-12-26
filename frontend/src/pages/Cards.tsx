@@ -86,7 +86,7 @@ export default function Cards() {
       <div className="page-head">
         <h1>Карточки</h1>
         <span className="sub">
-          разбор дня и недели: оценка процесса, фокус, ошибки, оценка каждой сделки
+          короткий разбор: что получилось, где ошибся, на что смотреть завтра
         </span>
         <div className="actions">
           <button

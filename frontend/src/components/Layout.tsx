@@ -1,115 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import {
-  BookOpen,
-  BriefcaseBusiness,
-  Building2,
-  CalendarRange,
-  ChartCandlestick,
-  ChartNoAxesColumn,
-  ChartLine,
-  ChartPie,
-  FileChartColumn,
-  FileSpreadsheet,
-  FlaskConical,
-  Goal,
-  TrendingUp,
-  Landmark,
-  LayoutDashboard,
-  List,
-  ListChecks,
-  NotebookPen,
-  Palette,
-  Plus,
-  Receipt,
-  Repeat,
-  Search,
-  Settings,
-  ShieldAlert,
-  SlidersHorizontal,
-  Wallet,
-  WalletCards,
-  Gem,
-} from 'lucide-react'
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronDown, Plus, Search } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { api } from '../api'
+import { ACCOUNT, HOME, NAV, PLANNER, locate, type NavGroup, type Section } from '../nav'
+import { EVENTS, useProfile } from '../profile'
+import { useAccounts, useApp, useCurrentAccount, useToast } from '../store'
+import type { Currency, LimitsStatus } from '../types'
+import Buddy from './Buddy'
 import OperationModal from './fin/OperationModal'
 import { Mark } from './Mark'
-import { plainStatus } from './ui'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { api } from '../api'
-import { useAccounts, useApp, useCurrentAccount } from '../store'
-import { THEMES } from '../themes'
-import type { Currency, LimitsStatus } from '../types'
-
-type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean }
-
-type Section = 'money' | 'trade'
-
-/** Два раздела меню: на экране пункты только одного, общие пункты - под ними. */
-const NAV: Record<Section, { caption: string; items: NavItem[] }[]> = {
-  money: [
-    {
-      caption: '',
-      items: [
-        { to: '/', label: 'Капитал', icon: <Landmark size={20} />, end: true },
-        { to: '/fin/growth', label: 'Доход и капитал', icon: <TrendingUp size={20} /> },
-        { to: '/fin/floors', label: 'Три этажа денег', icon: <Building2 size={20} /> },
-      ],
-    },
-    {
-      caption: 'Учёт',
-      items: [
-        { to: '/fin/operations', label: 'Операции', icon: <Receipt size={20} /> },
-        { to: '/fin/wallets', label: 'Кошельки', icon: <WalletCards size={20} /> },
-        { to: '/fin/budgets', label: 'Бюджеты', icon: <ChartPie size={20} /> },
-        { to: '/fin/recurring', label: 'Регулярные платежи', icon: <Repeat size={20} /> },
-        { to: '/fin/investments', label: 'Инвестиции', icon: <BriefcaseBusiness size={20} /> },
-      ],
-    },
-    {
-      caption: 'Цели',
-      items: [
-        { to: '/fin/periods', label: 'Периоды и цели', icon: <CalendarRange size={20} /> },
-        { to: '/fin/wishes', label: 'Цели-покупки', icon: <Gem size={20} /> },
-      ],
-    },
-  ],
-  trade: [
-    {
-      caption: '',
-      items: [
-        { to: '/trading', label: 'Дашборд', icon: <LayoutDashboard size={20} /> },
-        { to: '/trades', label: 'Журнал сделок', icon: <List size={20} /> },
-        { to: '/limits', label: 'Лимиты', icon: <ShieldAlert size={20} /> },
-        { to: '/portfolio', label: 'Торговые счета', icon: <Wallet size={20} /> },
-      ],
-    },
-    {
-      caption: 'Анализ',
-      items: [
-        { to: '/stats', label: 'Статистика', icon: <ChartNoAxesColumn size={20} /> },
-        { to: '/charts', label: 'Графики', icon: <ChartLine size={20} /> },
-        { to: '/reports', label: 'Отчёты', icon: <FileChartColumn size={20} /> },
-        { to: '/backtests', label: 'Бэктесты', icon: <FlaskConical size={20} /> },
-      ],
-    },
-    {
-      caption: 'План и разбор',
-      items: [
-        { to: '/goals', label: 'Цели трейдинга', icon: <Goal size={20} /> },
-        { to: '/cards', label: 'Карточки дня', icon: <NotebookPen size={20} /> },
-        { to: '/notes', label: 'Заметки и разборы', icon: <BookOpen size={20} /> },
-        { to: '/search', label: 'Поиск по журналу', icon: <Search size={20} /> },
-      ],
-    },
-  ],
-}
-const COMMON: NavItem[] = [
-  { to: '/planner', label: 'Привычки и задачи', icon: <ListChecks size={20} /> },
-  { to: '/import', label: 'Импорт / экспорт', icon: <FileSpreadsheet size={20} /> },
-]
-
-/** Раздел «Финансы» - главная «Капитал» и страницы /fin/*; остальное - трейдинг. */
-export const isFinancePath = (path: string) => path === '/' || path.startsWith('/fin')
+import { Glider } from './motion'
+import Tour from './Tour'
+import { plainStatus, useClickAway } from './ui'
+import Welcome from './Welcome'
 
 export function useLimits() {
   const { accountId } = useApp()
@@ -122,154 +26,173 @@ export function useLimits() {
   })
 }
 
+/** Предупреждение о лимитах. Пока всё в норме, места не занимает. */
 function LimitPill() {
   const { data } = useLimits()
-  const nav = useNavigate()
-  if (!data || data.accounts.length === 0) return null
+  if (!data || data.accounts.length === 0 || data.status === 'ok') return null
   return (
-    <button
-      className={`limit-pill ${data.status}`}
-      onClick={() => nav('/limits')}
-      title="Статус лимитов на сегодня"
-      style={{ cursor: 'pointer' }}
-    >
+    <Link to="/limits" className={`limit-pill ${data.status}`}>
       {plainStatus(data.message)}
-    </button>
+    </Link>
   )
 }
 
+const CURRENCY_SIGN: Record<Currency, string> = { RUB: '₽', USD: '$', USDT: '₮' }
+
+/** Счёт и валюта, в которых показан трейдинг. */
 function AccountSwitch() {
   const { accountId, setAccountId, currency, setCurrency } = useApp()
   const { data: accounts } = useAccounts()
   const acc = useCurrentAccount()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  useClickAway(ref, open, close)
   const active = (accounts ?? []).filter((a) => !a.archived)
   useEffect(() => {
     // выбранный счёт удалён - переключаемся на «Все счета»
     if (accounts && accountId !== null && !accounts.some((a) => a.id === accountId))
       setAccountId(null)
   }, [accounts, accountId, setAccountId])
+  if (!active.length) return null
   const base: Currency | null = acc ? acc.base_currency : null
+  const shown = currency ?? base ?? 'RUB'
+  const pick = (id: number | null) => {
+    setAccountId(id)
+    setOpen(false)
+  }
   return (
-    <>
-      <select
-        value={accountId ?? ''}
-        onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}
-        style={{ width: 230, fontWeight: 700 }}
-        aria-label="Счёт"
-      >
-        <option value="">Все счета</option>
-        {active.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name} · {a.base_currency}
-          </option>
-        ))}
-      </select>
-      <div className="seg" aria-label="Валюта отображения">
-        {(['RUB', 'USD', 'USDT'] as Currency[]).map((c) => {
-          const on = (currency ?? base ?? 'RUB') === c
-          return (
-            <button
-              key={c}
-              className={on ? 'on' : ''}
-              onClick={() => setCurrency(c === base ? null : c)}
-              title={c === base ? 'Валюта счёта' : 'Пересчёт по курсу на дату сделки'}
-            >
-              {c === 'RUB' ? '₽' : c === 'USD' ? '$' : '₮'}
-            </button>
-          )
-        })}
-      </div>
-    </>
-  )
-}
-
-/** Выбор цветовой темы: всплывающий список с образцами цветов. */
-function ThemePicker() {
-  const { theme, setTheme } = useApp()
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', handler)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handler)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
-  return (
-    <div className="theme-picker" ref={ref}>
-      <button
-        className={`nav-link ${open ? 'active' : ''}`}
-        style={{
-          borderWidth: '0 0 0 3px',
-          background: open ? undefined : 'transparent',
-          cursor: 'pointer',
-        }}
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Тема"
-        aria-expanded={open}
-      >
-        <Palette size={19} />
-        <span className="tip">Тема</span>
+    <div className="acc-switch" ref={ref}>
+      <button className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Счёт">
+        <span className="acc-name">{acc ? acc.name : 'Все счета'}</span>
+        <span className="muted">{CURRENCY_SIGN[shown]}</span>
+        <ChevronDown size={15} />
       </button>
       {open && (
-        <div className="theme-pop" role="listbox" aria-label="Цветовая тема">
-          {THEMES.map((t) => (
-            <button
-              key={t.id}
-              role="option"
-              aria-selected={theme === t.id}
-              className={`theme-opt ${theme === t.id ? 'on' : ''}`}
-              onClick={() => {
-                setTheme(t.id)
-                setOpen(false)
-              }}
-            >
-              <span className="theme-sw" style={{ background: t.swatch[0] }}>
-                <i style={{ background: t.swatch[1] }} />
-                <i style={{ background: t.swatch[2] }} />
-                <i style={{ background: t.swatch[3] }} />
-              </span>
-              {t.name}
+        <div className="acc-pop pop">
+          {[{ id: null, name: 'Все счета', base_currency: '' }, ...active].map((a) => (
+            <button key={a.id ?? 'all'} className="pop-item" onClick={() => pick(a.id)}>
+              <span className="clip-text">{a.name}</span>
+              <span className="muted small">{a.base_currency}</span>
+              {accountId === a.id && <Check size={16} />}
             </button>
           ))}
+          <div className="pop-foot">
+            <span className="small muted">Показывать в</span>
+            <div className="seg">
+              {(['RUB', 'USD', 'USDT'] as Currency[]).map((c) => (
+                <button
+                  key={c}
+                  className={shown === c ? 'on' : ''}
+                  onClick={() => setCurrency(c === base ? null : c)}
+                  title={c === base ? 'Валюта счёта' : 'По курсу на дату сделки'}
+                >
+                  {CURRENCY_SIGN[c]}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
   )
 }
 
-function Item({ item }: { item: NavItem }) {
+function Item({ group, active }: { group: NavGroup; active: boolean }) {
   return (
-    <NavLink
-      to={item.to}
-      end={item.end}
-      className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-      aria-label={item.label}
+    <Link
+      to={group.pages[0].to}
+      className={`nav-link${active ? ' active' : ''}`}
+      aria-label={group.label}
+      aria-current={active ? 'page' : undefined}
     >
-      {item.icon}
-      <span className="tip">{item.label}</span>
-    </NavLink>
+      {group.icon}
+      <span className="tip">{group.label}</span>
+    </Link>
   )
+}
+
+/** Вкладки: страницы открытого пункта меню. */
+function SubNav({ group, path }: { group: NavGroup; path: string }) {
+  return (
+    <nav className="subnav" aria-label={group.label} data-tour="tabs">
+      <Glider selector=".active" dep={path} />
+      {group.pages.map((p) => (
+        <NavLink key={p.to} to={p.to} end={p.to === '/fin/settings'}>
+          {p.label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+const HOTKEYS: Record<string, string> = {
+  k: '/',
+  o: '/fin/operations',
+  w: '/fin/wallets',
+  b: '/fin/budgets',
+  p: '/fin/periods',
+  d: '/trading',
+  t: '/trades',
+  s: '/stats',
+  c: '/charts',
+  l: '/limits',
+  n: '/notes',
 }
 
 export default function Layout() {
   const nav = useNavigate()
-  const loc = useLocation()
+  const { pathname } = useLocation()
+  const { data: profile } = useProfile()
   const [addOp, setAddOp] = useState(false)
-  // Общие страницы (привычки, импорт, настройки) не переключают раздел - остаётся тот, откуда пришли
-  const common = [...COMMON.map((n) => n.to), '/settings'].some((x) => loc.pathname.startsWith(x))
-  const [lastSection, setLastSection] = useState<Section>(() =>
-    isFinancePath(loc.pathname) || common ? 'money' : 'trade',
-  )
-  const section: Section = common ? lastSection : isFinancePath(loc.pathname) ? 'money' : 'trade'
+  const contentRef = useRef<HTMLElement>(null)
+  const sections = profile?.sections ?? 'both'
+
+  // Общие страницы не переключают раздел - остаётся тот, откуда пришли
+  const here = locate(pathname)
+  const [lastSection, setLastSection] = useState<Section>(here.section ?? 'money')
+  const section = here.section ?? (sections === 'both' ? lastSection : sections)
   useEffect(() => setLastSection(section), [section])
   const finance = section === 'money'
+
+  // Открылась новая вещь для персонажа - говорим об этом один раз
+  const toast = useToast()
+  const opened = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (!profile) return
+    const now = profile.items.filter((i) => i.open)
+    const before = opened.current
+    opened.current = new Set([...(before ?? []), ...now.map((i) => i.id)])
+    const fresh = before ? now.filter((i) => !before.has(i.id)) : []
+    if (fresh.length && before)
+      toast('ok', `Новая вещь в профиле: ${fresh.map((i) => i.name.toLowerCase()).join(', ')}`)
+  }, [profile, toast])
+
+  // Ведут только трейдинг - журнал открывается сразу на нём
+  const started = useRef(false)
+  useEffect(() => {
+    if (!profile || started.current) return
+    started.current = true
+    if (profile.sections === 'trade' && pathname === '/') nav('/trading', { replace: true })
+  }, [profile, pathname, nav])
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    contentRef.current?.animate(
+      [
+        { opacity: 0, transform: 'translateY(10px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' },
+    )
+  }, [pathname])
+
+  useEffect(() => {
+    const open = () => setAddOp(true)
+    window.addEventListener(EVENTS.addOperation, open)
+    return () => window.removeEventListener(EVENTS.addOperation, open)
+  }, [])
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -277,6 +200,7 @@ export default function Layout() {
       const typing =
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (document.querySelector('[aria-modal="true"]')) return
       if (e.key === 'n' || e.key === 'т') {
         e.preventDefault()
         nav('/trades/new')
@@ -287,24 +211,11 @@ export default function Layout() {
       }
       if (e.key === '/') {
         e.preventDefault()
-        nav('/notes?search=1')
+        nav('/search')
       }
       if (e.key === 'g' || e.key === 'п') {
         const next = (ev: KeyboardEvent) => {
-          const map: Record<string, string> = {
-            k: '/',
-            o: '/fin/operations',
-            w: '/fin/wallets',
-            b: '/fin/budgets',
-            p: '/fin/periods',
-            d: '/trading',
-            t: '/trades',
-            s: '/stats',
-            c: '/charts',
-            l: '/limits',
-            n: '/notes',
-          }
-          if (map[ev.key]) nav(map[ev.key])
+          if (HOTKEYS[ev.key]) nav(HOTKEYS[ev.key])
           window.removeEventListener('keydown', next)
         }
         window.addEventListener('keydown', next)
@@ -318,102 +229,97 @@ export default function Layout() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="logo">
-          <Mark size={30} ink="var(--side-on)" paper="var(--side-bg)" />
+        <Link to={HOME[section]} className="logo" aria-label="Торговый журнал">
+          <Mark size={32} />
           <span>Торговый журнал</span>
-        </div>
-        <div className="sections" role="tablist" aria-label="Раздел">
-          {(
-            [
-              ['money', 'Деньги', '/', <Landmark key="m" size={17} />],
-              ['trade', 'Трейдинг', '/trading', <ChartCandlestick key="t" size={17} />],
-            ] as const
-          ).map(([k, label, to, icon]) => (
-            <button
-              key={k}
-              role="tab"
-              aria-selected={section === k}
-              className={section === k ? 'on' : ''}
-              title={label}
-              onClick={() => nav(to)}
-            >
-              {icon}
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="nav-scroll">
+        </Link>
+        {sections === 'both' && (
+          <div className="sections" role="tablist" aria-label="Раздел" data-tour="sections">
+            <Glider selector=".on" dep={section} />
+            {(['money', 'trade'] as const).map((k) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={section === k}
+                className={section === k ? 'on' : ''}
+                onClick={() => nav(HOME[k])}
+              >
+                {k === 'money' ? 'Деньги' : 'Трейдинг'}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="nav-scroll" data-tour="menu">
+          <Glider selector=".active" dep={`${pathname} ${section}`} />
           {NAV[section].map((g) => (
-            <Fragment key={g.caption}>
-              {g.caption && <div className="nav-group">{g.caption}</div>}
-              {g.items.map((n) => (
-                <Item key={n.to} item={n} />
-              ))}
-            </Fragment>
+            <Item key={g.label} group={g} active={here.group === g} />
           ))}
-          <div className="nav-group">Общее</div>
-          {COMMON.map((n) => (
-            <Item key={n.to} item={n} />
-          ))}
+          <Item group={PLANNER} active={here.group === PLANNER} />
         </div>
         <div className="spacer" />
-        <ThemePicker />
-        <NavLink
-          to="/fin/settings"
-          className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-          aria-label="Настройки финансов"
+        <Link
+          to="/profile"
+          className={`me ${here.group === ACCOUNT ? 'active' : ''}`}
+          data-tour="me"
+          aria-label="Профиль и настройки"
         >
-          <SlidersHorizontal size={19} />
-          <span className="tip">Настройки финансов</span>
-        </NavLink>
-        <NavLink
-          to="/settings"
-          className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-          aria-label="Настройки"
-        >
-          <Settings size={20} />
-          <span className="tip">Настройки</span>
-        </NavLink>
+          <span className="me-face">
+            <Buddy face size={36} />
+          </span>
+          <span className="me-name">
+            <b>{profile?.name || 'Профиль'}</b>
+            <small>профиль и настройки</small>
+          </span>
+        </Link>
       </aside>
       <div className="main">
         <header className="topbar">
-          {finance ? (
-            <b className="topbar-title">Личные финансы</b>
-          ) : (
-            <>
-              <AccountSwitch />
-              <LimitPill />
-            </>
+          {here.group && here.group.pages.length > 1 && (
+            <SubNav key={here.group.label} group={here.group} path={pathname} />
           )}
           <div className="grow" />
+          {!finance && here.section && (
+            <>
+              <LimitPill />
+              <AccountSwitch />
+            </>
+          )}
           <button
-            className="btn btn-ghost btn-sm"
-            onClick={() => nav('/notes?search=1')}
-            title="Поиск по заметкам и комментариям (/)"
+            className="icon-btn quiet"
+            onClick={() => nav('/search')}
+            title="Поиск по журналу ( / )"
+            aria-label="Поиск по журналу"
           >
-            <Search size={15} /> Поиск <kbd>/</kbd>
+            <Search size={19} />
           </button>
-          <button
-            className={`btn ${finance ? 'btn-primary' : ''}`}
-            onClick={() => setAddOp(true)}
-            title="Новая операция (O)"
-          >
-            <Plus size={16} /> Операция <kbd>O</kbd>
-          </button>
-          {loc.pathname !== '/trades/new' && (
+          {finance ? (
             <button
-              className={`btn ${finance ? '' : 'btn-primary'}`}
-              onClick={() => nav('/trades/new')}
-              title="Новая сделка (N)"
+              className="btn btn-primary"
+              onClick={() => setAddOp(true)}
+              title="Клавиша O"
+              data-tour="add"
             >
-              <Plus size={16} /> Сделка <kbd>N</kbd>
+              <Plus size={18} /> Операция
             </button>
+          ) : (
+            pathname !== '/trades/new' && (
+              <button
+                className="btn btn-primary"
+                onClick={() => nav('/trades/new')}
+                title="Клавиша N"
+                data-tour="add"
+              >
+                <Plus size={18} /> Сделка
+              </button>
+            )
           )}
         </header>
-        <main className="content">
+        <main className="content" ref={contentRef}>
           <Outlet />
         </main>
         {addOp && <OperationModal onClose={() => setAddOp(false)} />}
+        {profile && !profile.created && <Welcome />}
+        {profile?.created && <Tour />}
       </div>
     </div>
   )

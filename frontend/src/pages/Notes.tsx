@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Search } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import { Empty, Loading } from '../components/ui'
+import { Empty, Loading, useClickAway } from '../components/ui'
 import { BIAS_RU, DIRECTION_RU, fmtDate, fmtDateTime } from '../format'
 import dayjs from 'dayjs'
 import { useSettings } from '../store'
@@ -34,6 +34,31 @@ function Highlight({ text, searchText }: { text: string; searchText: string }) {
       </mark>
       {text.slice(start + searchText.length)}
     </>
+  )
+}
+
+/** Одна кнопка вместо кнопки на каждый вид заметки. */
+function NewNote({ types }: { types: Record<NoteType, string> }) {
+  const nav = useNavigate()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  useClickAway(ref, open, close)
+  return (
+    <div className="acc-switch" ref={ref}>
+      <button className="btn" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Plus size={16} /> Заметка
+      </button>
+      {open && (
+        <div className="acc-pop pop">
+          {(Object.entries(types) as [NoteType, string][]).map(([k, v]) => (
+            <button key={k} className="pop-item" onClick={() => nav(`/notes/new?type=${k}`)}>
+              {v}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -71,15 +96,7 @@ export default function Notes() {
       <div className="page-head">
         <h1>Заметки и разборы</h1>
         <div className="actions">
-          {(Object.entries(types) as [NoteType, string][]).map(([k, v]) => (
-            <button
-              key={k}
-              className={`btn ${k === 'free' ? 'btn-primary' : ''}`}
-              onClick={() => nav(`/notes/new?type=${k}`)}
-            >
-              <Plus size={15} /> {v.replace('Торговый план на ', 'План: ')}
-            </button>
-          ))}
+          <NewNote types={types} />
         </div>
       </div>
       <div className="filters">

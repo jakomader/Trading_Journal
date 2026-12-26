@@ -106,7 +106,7 @@ export default function Reports() {
     <>
       <div className="page-head">
         <h1>Отчёты</h1>
-        <span className="sub">месяцы и кварталы с первой сделки — клик открывает отчёт</span>
+        <span className="sub">итоги каждого месяца и квартала</span>
       </div>
       {!shelf.data ? (
         <Loading />

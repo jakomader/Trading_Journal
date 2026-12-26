@@ -8,12 +8,12 @@ export interface ThemeDef {
 }
 
 export const THEMES: ThemeDef[] = [
-  { id: 'light', name: 'Лента', dark: false, swatch: ['#e0e8dc', '#17221c', '#2340b8', '#c1271a'] },
+  { id: 'light', name: 'День', dark: false, swatch: ['#dfe9df', '#17573a', '#f0b429', '#2340b8'] },
   {
     id: 'dark',
-    name: 'Ночная лента',
+    name: 'Ночь',
     dark: true,
-    swatch: ['#0f1c17', '#e4ecdf', '#9bb0fa', '#ff7d69'],
+    swatch: ['#101a1d', '#22352f', '#f0b429', '#9bb0fa'],
   },
   {
     id: 'gruvbox-dark',

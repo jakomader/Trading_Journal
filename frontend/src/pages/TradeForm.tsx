@@ -34,6 +34,7 @@ import {
 } from '../format'
 import { useLive } from '../live'
 import TradeChart from '../components/TradeChart'
+import { Fold } from '../components/motion'
 import TradePassport from '../components/TradePassport'
 import { useAccounts, useApp, useAttrs, useCurrentAccount, useToast } from '../store'
 import type {
@@ -523,6 +524,23 @@ export default function TradeForm() {
   }
   const calc = trade.data?.calc
   const base = account?.base_currency ?? 'RUB'
+  const hasPrices = [
+    f.entry_price,
+    f.stop_loss,
+    f.take_profit,
+    f.exit_price,
+    f.volume,
+    f.leverage,
+    f.best_price,
+    f.worst_price,
+  ].some(Boolean)
+  const hasLabels =
+    Boolean(f.timeframe || f.style) ||
+    [f.tags, f.executions, f.note_ids].some((list) => list.length > 0)
+  // Пока чек-лист новой сделки не начат, о причинах не спрашиваем
+  const askReasons =
+    (rules.length > 0 || showManage) &&
+    (tradeId !== null || checked > 0 || f.plan_followed === false)
 
   return (
     <form
@@ -697,6 +715,23 @@ export default function TradeForm() {
                   ))}
                 </div>
               </div>
+              <div className="field">
+                <label>Вход: дата и время</label>
+                <input
+                  type="datetime-local"
+                  value={f.entry_at}
+                  onChange={(e) => set({ entry_at: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Выход: дата и время</label>
+                <input
+                  type="datetime-local"
+                  value={f.exit_at}
+                  onChange={(e) => set({ exit_at: e.target.value })}
+                />
+              </div>
               <div className="field span-2">
                 <label>Статус</label>
                 <div className="seg">
@@ -719,51 +754,13 @@ export default function TradeForm() {
                   ))}
                 </div>
               </div>
-              <div className="field">
-                <label>Таймфрейм входа</label>
-                <input
-                  list="tfs"
-                  value={f.timeframe}
-                  onChange={(e) => set({ timeframe: e.target.value })}
-                  placeholder="H1, M15…"
-                />
-                <datalist id="tfs">
-                  {(attrs.data?.timeframe ?? []).map((x) => (
-                    <option key={x.id} value={x.name} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="field">
-                <label>Стиль</label>
-                <input
-                  list="styles"
-                  value={f.style}
-                  onChange={(e) => set({ style: e.target.value })}
-                  placeholder="Интрадей, свинг…"
-                />
-                <datalist id="styles">
-                  {(attrs.data?.style ?? []).map((x) => (
-                    <option key={x.id} value={x.name} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="field">
-                <label>Вход: дата и время</label>
-                <input
-                  type="datetime-local"
-                  value={f.entry_at}
-                  onChange={(e) => set({ entry_at: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label>Выход: дата и время</label>
-                <input
-                  type="datetime-local"
-                  value={f.exit_at}
-                  onChange={(e) => set({ exit_at: e.target.value })}
-                />
-              </div>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-head">
+              <h3>Риск и результат</h3>
+            </div>
+            <div className="form-grid">
               <div className="field span-2">
                 <label>Сетап</label>
                 <input
@@ -838,103 +835,6 @@ export default function TradeForm() {
                 )}
               </div>
               <div className="field">
-                <label>Валюта сделки</label>
-                <div className="seg">
-                  {(['RUB', 'USD', 'USDT'] as Currency[]).map((x) => (
-                    <button
-                      type="button"
-                      key={x}
-                      className={f.currency === x ? 'on' : ''}
-                      onClick={() => set({ currency: x })}
-                    >
-                      {x}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {needsRate && (
-                <div className="field">
-                  <label>Курс USD/RUB</label>
-                  <input
-                    inputMode="decimal"
-                    value={f.fx_rate_manual}
-                    onChange={(e) => set({ fx_rate_manual: e.target.value })}
-                    placeholder={cbr ? `ЦБ: ${num(cbr.rate, 4)}` : 'курс ЦБ на дату'}
-                  />
-                  <span className="help">
-                    {f.fx_rate_manual
-                      ? 'введён вручную'
-                      : (cbr?.warning ??
-                        (cbr ? `пусто — курс ЦБ ${num(cbr.rate, 4)}` : 'пусто — курс ЦБ на дату'))}
-                  </span>
-                </div>
-              )}
-              <div className="field">
-                <label>Цена входа</label>
-                <input
-                  inputMode="decimal"
-                  value={f.entry_price}
-                  onChange={(e) => set({ entry_price: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Стоп-лосс</label>
-                <input
-                  inputMode="decimal"
-                  value={f.stop_loss}
-                  onChange={(e) => set({ stop_loss: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Тейк-профит</label>
-                <input
-                  inputMode="decimal"
-                  value={f.take_profit}
-                  onChange={(e) => set({ take_profit: e.target.value })}
-                />
-                {plannedRr !== null && <span className="help">RR план {num(plannedRr, 2)}</span>}
-              </div>
-              <div className="field">
-                <label>Цена выхода</label>
-                <input
-                  inputMode="decimal"
-                  value={f.exit_price}
-                  onChange={(e) => set({ exit_price: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>
-                  Плечо <span className="muted">(если есть)</span>
-                </label>
-                <div className="input-suffix">
-                  <input
-                    inputMode="decimal"
-                    value={f.leverage}
-                    onChange={(e) => set({ leverage: e.target.value })}
-                    placeholder="нет"
-                  />
-                  <span>×</span>
-                </div>
-              </div>
-              <div className="field">
-                <label>Объём</label>
-                <input
-                  inputMode="decimal"
-                  value={f.volume}
-                  onChange={(e) => set({ volume: e.target.value })}
-                />
-                {suggestedVolume !== null && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    style={{ alignSelf: 'flex-start' }}
-                    onClick={() => set({ volume: String(+suggestedVolume.toPrecision(6)) })}
-                  >
-                    по риску: {num(suggestedVolume, 4)}
-                  </button>
-                )}
-              </div>
-              <div className="field">
                 <label className="row" style={{ justifyContent: 'space-between' }}>
                   <span>
                     {f.status === 'missed' ? 'Потенциальный результат' : 'Результат'},{' '}
@@ -994,55 +894,45 @@ export default function TradeForm() {
                   placeholder="0"
                 />
               </div>
-              {f.status === 'closed' && (
-                <>
-                  <div className="field">
-                    <label title="Лучшая цена за время сделки (MFE)">Лучшая цена</label>
-                    <input
-                      inputMode="decimal"
-                      value={f.best_price}
-                      onChange={(e) => set({ best_price: e.target.value })}
-                      placeholder="необязательно"
-                    />
-                  </div>
-                  <div className="field">
-                    <label title="Худшая цена за время сделки (MAE)">Худшая цена</label>
-                    <input
-                      inputMode="decimal"
-                      value={f.worst_price}
-                      onChange={(e) => set({ worst_price: e.target.value })}
-                      placeholder="необязательно"
-                    />
-                    <span className="help">пусто — посчитаются по свечам Мосбиржи</span>
-                  </div>
-                </>
-              )}
               <div className="field">
-                <label>Соблюдение плана</label>
+                <label>Валюта сделки</label>
                 <div className="seg">
-                  <button
-                    type="button"
-                    className={f.plan_followed === true ? 'on pos' : ''}
-                    onClick={() => set({ plan_followed: true })}
-                  >
-                    Да
-                  </button>
-                  <button
-                    type="button"
-                    className={f.plan_followed === false ? 'on neg' : ''}
-                    onClick={() => set({ plan_followed: false })}
-                  >
-                    Нет
-                  </button>
-                  <button
-                    type="button"
-                    className={f.plan_followed === null ? 'on' : ''}
-                    onClick={() => set({ plan_followed: null })}
-                  >
-                    —
-                  </button>
+                  {(['RUB', 'USD', 'USDT'] as Currency[]).map((x) => (
+                    <button
+                      type="button"
+                      key={x}
+                      className={f.currency === x ? 'on' : ''}
+                      onClick={() => set({ currency: x })}
+                    >
+                      {x}
+                    </button>
+                  ))}
                 </div>
               </div>
+              {needsRate && (
+                <div className="field">
+                  <label>Курс USD/RUB</label>
+                  <input
+                    inputMode="decimal"
+                    value={f.fx_rate_manual}
+                    onChange={(e) => set({ fx_rate_manual: e.target.value })}
+                    placeholder={cbr ? `ЦБ: ${num(cbr.rate, 4)}` : 'курс ЦБ на дату'}
+                  />
+                  <span className="help">
+                    {f.fx_rate_manual
+                      ? 'введён вручную'
+                      : (cbr?.warning ??
+                        (cbr ? `пусто — курс ЦБ ${num(cbr.rate, 4)}` : 'пусто — курс ЦБ на дату'))}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-head">
+              <h3>Правила и вывод</h3>
+            </div>
+            <div className="form-grid">
               <div className="field span-4">
                 <label className="row" style={{ justifyContent: 'space-between' }}>
                   <span>Чек-лист входа</span>
@@ -1099,11 +989,11 @@ export default function TradeForm() {
                     </div>
                   </>
                 )}
-                {unmet.length > 0 && (rules.length > 0 || showManage) && (
+                {unmet.length > 0 && askReasons && (
                   <div className="stack" style={{ gap: 6, marginTop: 8 }}>
                     <span className="help">
-                      Почему не выполнено — журнал ничего не запрещает, но запомнит причину и
-                      посчитает, во что она обошлась:
+                      Почему пропустили? Причину можно не писать, но так видно, во что обходятся
+                      нарушения.
                     </span>
                     {unmet.map((x) => (
                       <div key={x} className="row">
@@ -1129,83 +1019,30 @@ export default function TradeForm() {
                   </div>
                 )}
               </div>
-              <div className="field span-4">
-                <label>Модели входа</label>
-                <div className="row wrap">
-                  {[
-                    ...new Set([
-                      ...(attrs.data?.execution ?? []).map((x) => x.name),
-                      ...f.executions,
-                    ]),
-                  ].map((name) => {
-                    const on = f.executions.includes(name)
-                    return (
-                      <button
-                        type="button"
-                        key={name}
-                        className={`chip ${on ? 'on' : ''}`}
-                        onClick={() =>
-                          set({
-                            executions: on
-                              ? f.executions.filter((x) => x !== name)
-                              : [...f.executions, name],
-                          })
-                        }
-                      >
-                        {name}
-                      </button>
-                    )
-                  })}
-                  <input
-                    placeholder="+ новая модель"
-                    style={{ width: 150, minHeight: 28, padding: '3px 8px' }}
-                    onKeyDown={(e) => {
-                      const v = (e.target as HTMLInputElement).value.trim()
-                      if (e.key === 'Enter' && v) {
-                        e.preventDefault()
-                        if (!f.executions.includes(v)) set({ executions: [...f.executions, v] })
-                        ;(e.target as HTMLInputElement).value = ''
-                      }
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="field span-2">
-                <label>Теги</label>
-                <TagInput
-                  value={f.tags}
-                  onChange={(v) => set({ tags: v })}
-                  suggestions={(tags.data ?? []).map((t) => t.name)}
-                />
-              </div>
-              <div className="field span-2">
-                <label>Связанные заметки</label>
-                <div className="row wrap">
-                  <MultiSelect
-                    label="Заметки"
-                    value={f.note_ids.map(String)}
-                    onChange={(v) => set({ note_ids: v.map(Number) })}
-                    options={(notes.data ?? []).map((x) => ({
-                      value: String(x.id),
-                      label: `${x.title} · ${x.type_name}`,
-                    }))}
-                  />
-                  {f.note_ids.map((nid) => {
-                    const note = notes.data?.find((x) => x.id === nid)
-                    return note ? (
-                      <a
-                        key={nid}
-                        className="chip"
-                        href={`/notes/${nid}`}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          nav(`/notes/${nid}`)
-                        }}
-                      >
-                        {note.title}
-                      </a>
-                    ) : null
-                  })}
+              <div className="field">
+                <label>Соблюдение плана</label>
+                <div className="seg">
+                  <button
+                    type="button"
+                    className={f.plan_followed === true ? 'on pos' : ''}
+                    onClick={() => set({ plan_followed: true })}
+                  >
+                    Да
+                  </button>
+                  <button
+                    type="button"
+                    className={f.plan_followed === false ? 'on neg' : ''}
+                    onClick={() => set({ plan_followed: false })}
+                  >
+                    Нет
+                  </button>
+                  <button
+                    type="button"
+                    className={f.plan_followed === null ? 'on' : ''}
+                    onClick={() => set({ plan_followed: null })}
+                  >
+                    —
+                  </button>
                 </div>
               </div>
               <div className="field span-4">
@@ -1218,6 +1055,213 @@ export default function TradeForm() {
               </div>
             </div>
           </div>
+          <Fold id="trade-prices" title="Цены, объём и плечо" filled={hasPrices}>
+            <div className="card">
+              <div className="form-grid">
+                <div className="field">
+                  <label>Цена входа</label>
+                  <input
+                    inputMode="decimal"
+                    value={f.entry_price}
+                    onChange={(e) => set({ entry_price: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Стоп-лосс</label>
+                  <input
+                    inputMode="decimal"
+                    value={f.stop_loss}
+                    onChange={(e) => set({ stop_loss: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Тейк-профит</label>
+                  <input
+                    inputMode="decimal"
+                    value={f.take_profit}
+                    onChange={(e) => set({ take_profit: e.target.value })}
+                  />
+                  {plannedRr !== null && <span className="help">RR план {num(plannedRr, 2)}</span>}
+                </div>
+                <div className="field">
+                  <label>Цена выхода</label>
+                  <input
+                    inputMode="decimal"
+                    value={f.exit_price}
+                    onChange={(e) => set({ exit_price: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Объём</label>
+                  <input
+                    inputMode="decimal"
+                    value={f.volume}
+                    onChange={(e) => set({ volume: e.target.value })}
+                  />
+                  {suggestedVolume !== null && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      style={{ alignSelf: 'flex-start' }}
+                      onClick={() => set({ volume: String(+suggestedVolume.toPrecision(6)) })}
+                    >
+                      по риску: {num(suggestedVolume, 4)}
+                    </button>
+                  )}
+                </div>
+                <div className="field">
+                  <label>
+                    Плечо <span className="muted">(если есть)</span>
+                  </label>
+                  <div className="input-suffix">
+                    <input
+                      inputMode="decimal"
+                      value={f.leverage}
+                      onChange={(e) => set({ leverage: e.target.value })}
+                      placeholder="нет"
+                    />
+                    <span>×</span>
+                  </div>
+                </div>
+                {f.status === 'closed' && (
+                  <>
+                    <div className="field">
+                      <label title="Лучшая цена за время сделки (MFE)">Лучшая цена</label>
+                      <input
+                        inputMode="decimal"
+                        value={f.best_price}
+                        onChange={(e) => set({ best_price: e.target.value })}
+                        placeholder="необязательно"
+                      />
+                    </div>
+                    <div className="field">
+                      <label title="Худшая цена за время сделки (MAE)">Худшая цена</label>
+                      <input
+                        inputMode="decimal"
+                        value={f.worst_price}
+                        onChange={(e) => set({ worst_price: e.target.value })}
+                        placeholder="необязательно"
+                      />
+                      <span className="help">пусто — посчитаются по свечам Мосбиржи</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </Fold>
+          <Fold id="trade-labels" title="Теги, таймфрейм и заметки" filled={hasLabels}>
+            <div className="card">
+              <div className="form-grid">
+                <div className="field">
+                  <label>Таймфрейм входа</label>
+                  <input
+                    list="tfs"
+                    value={f.timeframe}
+                    onChange={(e) => set({ timeframe: e.target.value })}
+                    placeholder="H1, M15…"
+                  />
+                  <datalist id="tfs">
+                    {(attrs.data?.timeframe ?? []).map((x) => (
+                      <option key={x.id} value={x.name} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="field">
+                  <label>Стиль</label>
+                  <input
+                    list="styles"
+                    value={f.style}
+                    onChange={(e) => set({ style: e.target.value })}
+                    placeholder="Интрадей, свинг…"
+                  />
+                  <datalist id="styles">
+                    {(attrs.data?.style ?? []).map((x) => (
+                      <option key={x.id} value={x.name} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="field span-2">
+                  <label>Теги</label>
+                  <TagInput
+                    value={f.tags}
+                    onChange={(v) => set({ tags: v })}
+                    suggestions={(tags.data ?? []).map((t) => t.name)}
+                  />
+                </div>
+                <div className="field span-4">
+                  <label>Модели входа</label>
+                  <div className="row wrap">
+                    {[
+                      ...new Set([
+                        ...(attrs.data?.execution ?? []).map((x) => x.name),
+                        ...f.executions,
+                      ]),
+                    ].map((name) => {
+                      const on = f.executions.includes(name)
+                      return (
+                        <button
+                          type="button"
+                          key={name}
+                          className={`chip ${on ? 'on' : ''}`}
+                          onClick={() =>
+                            set({
+                              executions: on
+                                ? f.executions.filter((x) => x !== name)
+                                : [...f.executions, name],
+                            })
+                          }
+                        >
+                          {name}
+                        </button>
+                      )
+                    })}
+                    <input
+                      placeholder="+ новая модель"
+                      style={{ width: 150, minHeight: 28, padding: '3px 8px' }}
+                      onKeyDown={(e) => {
+                        const v = (e.target as HTMLInputElement).value.trim()
+                        if (e.key === 'Enter' && v) {
+                          e.preventDefault()
+                          if (!f.executions.includes(v)) set({ executions: [...f.executions, v] })
+                          ;(e.target as HTMLInputElement).value = ''
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="field span-2">
+                  <label>Связанные заметки</label>
+                  <div className="row wrap">
+                    <MultiSelect
+                      label="Заметки"
+                      value={f.note_ids.map(String)}
+                      onChange={(v) => set({ note_ids: v.map(Number) })}
+                      options={(notes.data ?? []).map((x) => ({
+                        value: String(x.id),
+                        label: `${x.title} · ${x.type_name}`,
+                      }))}
+                    />
+                    {f.note_ids.map((nid) => {
+                      const note = notes.data?.find((x) => x.id === nid)
+                      return note ? (
+                        <a
+                          key={nid}
+                          className="chip"
+                          href={`/notes/${nid}`}
+                          onClick={(e) => {
+                            e.preventDefault()
+                            nav(`/notes/${nid}`)
+                          }}
+                        >
+                          {note.title}
+                        </a>
+                      ) : null
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Fold>
           {trade.data && <TradePassport trade={trade.data} />}
           {trade.data && <PositionCard trade={trade.data} />}
           {trade.data && trade.data.instrument && <TradeChart trade={trade.data} />}
@@ -1438,31 +1482,17 @@ export default function TradeForm() {
               ))}
             </div>
           )}
-          <div className="card small muted">
-            <div>
-              <kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd> — сохранить
+          {trade.data && (
+            <div className="small muted">
+              Источник:{' '}
+              {trade.data.source === 'excel'
+                ? 'импорт Excel'
+                : trade.data.source === 'csv'
+                  ? 'импорт CSV'
+                  : 'вручную'}{' '}
+              · вход {fmtDate(trade.data.entry_at)}
             </div>
-            <div>
-              <kbd>⌘/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> — сохранить и новая
-            </div>
-            <div>
-              <kbd>Ctrl</kbd>+<kbd>V</kbd> — вставить скриншот
-            </div>
-            <div>
-              <kbd>Esc</kbd> — назад
-            </div>
-            {trade.data && (
-              <div style={{ marginTop: 6 }}>
-                Источник:{' '}
-                {trade.data.source === 'excel'
-                  ? 'импорт Excel'
-                  : trade.data.source === 'csv'
-                    ? 'импорт CSV'
-                    : 'вручную'}{' '}
-                · вход {fmtDate(trade.data.entry_at)}
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </div>
       {lightbox !== null && (

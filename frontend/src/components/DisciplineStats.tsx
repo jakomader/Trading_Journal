@@ -199,14 +199,14 @@ export default function DisciplineStats() {
             </span>
           </div>
           {checklist.trades === 0 ? (
-            <Empty>
+            <Empty plain>
               Отмечайте правила в форме сделки — здесь появится сравнение «по плану» и «с
               нарушением».
             </Empty>
           ) : (
             <>
               <div className="row" style={{ alignItems: 'baseline', marginBottom: 10 }}>
-                <span style={{ font: '700 40px/1.1 var(--display)' }} className="num">
+                <span style={{ font: '700 27px/1.1 var(--display)' }} className="num">
                   {pct(checklist.discipline, 0)}
                 </span>
                 <span className="muted small">сделок — все правила соблюдены</span>
@@ -259,7 +259,7 @@ export default function DisciplineStats() {
             <span className="hint">теги «ошибка» и «эмоция»</span>
           </div>
           {mistakes.items.length === 0 ? (
-            <Empty>
+            <Empty plain>
               Пометьте теги как «ошибка» или «эмоция» в «Настройках» и ставьте их сделкам — здесь
               будет видно, сколько они стоят.
             </Empty>
@@ -267,7 +267,7 @@ export default function DisciplineStats() {
             <>
               <div className="row" style={{ alignItems: 'baseline', marginBottom: 10 }}>
                 <span
-                  style={{ font: '700 40px/1.1 var(--display)' }}
+                  style={{ font: '700 27px/1.1 var(--display)' }}
                   className={`num ${mistakes.total_cost > 0 ? 'neg' : ''}`}
                 >
                   {money(-mistakes.total_cost, ccy, { int: true })}
@@ -327,7 +327,7 @@ export default function DisciplineStats() {
           </div>
         </div>
         {excursions.with_stop === 0 ? (
-          <Empty>
+          <Empty plain>
             MAE/MFE считаются по свечам Мосбиржи за время сделки и выражаются в R через стоп.
             Откройте сделку (график посчитает их сам) или нажмите «Рассчитать по истории».
           </Empty>

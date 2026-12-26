@@ -196,7 +196,7 @@ export default function RStats() {
     [data, tokens],
   )
   if (query.isLoading || !data) return <Loading />
-  if (!data.headline.trades) return <Empty>Нет закрытых сделок по выбранным фильтрам.</Empty>
+  if (!data.headline.trades) return <Empty plain>Нет закрытых сделок по выбранным фильтрам.</Empty>
   const breakeven = data.breakeven
   return (
     <div className="stack">

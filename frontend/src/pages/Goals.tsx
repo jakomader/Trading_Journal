@@ -147,7 +147,7 @@ export default function GoalsPage() {
           </div>
           <div className="row" style={{ alignItems: 'baseline', gap: 12 }}>
             <div
-              style={{ font: '700 44px/1.1 var(--display)' }}
+              style={{ font: '700 30px/1.1 var(--display)' }}
               className={goals.year.return >= 0 ? 'pos' : 'neg'}
             >
               {pct(goals.year.return, 2, true)}
@@ -185,7 +185,7 @@ export default function GoalsPage() {
           </div>
           <div className="row" style={{ alignItems: 'baseline', gap: 12 }}>
             <div
-              style={{ font: '700 44px/1.1 var(--display)' }}
+              style={{ font: '700 30px/1.1 var(--display)' }}
               className={goals.week.return >= 0 ? 'pos' : 'neg'}
             >
               {pct(goals.week.return, 2, true)}

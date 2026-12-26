@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { ArrowRightLeft, Plus, Repeat } from 'lucide-react'
+import { ArrowRightLeft, Repeat } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api'
@@ -8,7 +8,7 @@ import OperationModal from '../../components/fin/OperationModal'
 import { Empty, Loading } from '../../components/ui'
 import { OP_KIND_RU, useCategories, useWallets } from '../../finStore'
 import type { OpKind, Operation, OperationsResp } from '../../finTypes'
-import { money, WEEKDAYS_FULL } from '../../format'
+import { money, plural, WEEKDAYS_FULL } from '../../format'
 
 const PRESETS: { k: string; label: string; range: () => [string, string] }[] = [
   {
@@ -110,12 +110,6 @@ export default function Operations() {
     <>
       <div className="page-head">
         <h1>Операции</h1>
-        <span className="sub">доходы, расходы, переводы и инвестиции</span>
-        <div className="actions">
-          <button className="btn btn-primary" onClick={() => setEdit('new')}>
-            <Plus size={15} /> Операция
-          </button>
-        </div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="row wrap" style={{ gap: 10 }}>
@@ -205,7 +199,10 @@ export default function Operations() {
             </button>
           ))}
           <span className="grow" />
-          <span className="small muted">{ops.data?.total ?? 0} операций</span>
+          <span className="small muted">
+            {ops.data?.total ?? 0}{' '}
+            {plural(ops.data?.total ?? 0, 'операция', 'операции', 'операций')}
+          </span>
           <span className="small">
             доходы <b className="pos num">{money(totals.inc)}</b>
           </span>

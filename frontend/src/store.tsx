@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { api } from './api'
+import Buddy from './components/Buddy'
+import { emit, EVENTS } from './profile'
 import { themeById } from './themes'
 import type { Account, Attrs, Currency, Settings } from './types'
 
@@ -189,6 +191,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Toast[]>([])
   const push = useCallback((kind: Toast['kind'], text: string) => {
     const id = Date.now() + Math.random()
+    if (kind === 'ok') emit(EVENTS.cheer)
     setItems((x) => [...x, { id, kind, text }])
     setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), kind === 'error' ? 9000 : 5000)
   }, [])
@@ -202,7 +205,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className={`toast toast-${t.kind}`}
             onClick={() => setItems((x) => x.filter((i) => i.id !== t.id))}
           >
-            {t.text}
+            {t.kind === 'ok' && <Buddy face size={30} mood="happy" />}
+            <span>{t.text}</span>
           </div>
         ))}
       </div>

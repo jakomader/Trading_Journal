@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import './index.css'
+import './friendly.css'
 import Charts from './pages/Charts'
 import Dashboard from './pages/Dashboard'
 import Goals from './pages/Goals'
@@ -14,6 +15,7 @@ import Notes from './pages/Notes'
 import Portfolio from './pages/Portfolio'
 import Reports, { ReportPage } from './pages/Reports'
 import Cards, { CardPage } from './pages/Cards'
+import ProfilePage from './pages/Profile'
 import SearchAll from './pages/SearchAll'
 import SettingsPage from './pages/Settings'
 import Stats from './pages/Stats'
@@ -85,6 +87,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="cards" element={<Cards />} />
                 <Route path="cards/:kind/:start" element={<CardPage />} />
                 <Route path="search" element={<SearchAll />} />
+                <Route path="profile" element={<ProfilePage />} />
                 <Route path="import" element={<ImportExport />} />
                 <Route path="settings" element={<SettingsPage />} />
               </Route>

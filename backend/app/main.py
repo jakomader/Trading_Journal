@@ -20,6 +20,7 @@ from .api import (
     media,
     notes,
     planner,
+    profile,
     reports,
     settings,
     stats,
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
         finance,
         backtests,
         planner,
+        profile,
     ):
         app.include_router(r.router)
 

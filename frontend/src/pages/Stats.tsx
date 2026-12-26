@@ -261,7 +261,7 @@ export default function Stats() {
     <>
       <div className="page-head">
         <h1>Статистика</h1>
-        <span className="sub">клик по периоду — сделки этого периода</span>
+        <span className="sub">нажмите на период, чтобы увидеть его сделки</span>
       </div>
       <FiltersBar />
       <div className="tabs">

@@ -59,10 +59,7 @@ export default function Limits() {
     <>
       <div className="page-head">
         <h1>Лимиты убытков</h1>
-        <span className="sub">
-          убыток периода = чистый P&L периода / баланс на начало периода · неделя пн–вс · квартал
-          календарный
-        </span>
+        <span className="sub">сколько ещё можно потерять, прежде чем остановиться</span>
         <div className="actions row">
           <label className="small muted">Дата контроля</label>
           <input
@@ -81,7 +78,7 @@ export default function Limits() {
       {!status.data ? (
         <Loading />
       ) : status.data.accounts.length === 0 ? (
-        <Empty>Нет счетов</Empty>
+        <Empty plain>Нет счетов</Empty>
       ) : (
         <LimitBanner data={status.data} />
       )}
@@ -118,7 +115,7 @@ export default function Limits() {
                   <h3>Периоды с превышением</h3>
                 </div>
                 {[...a.days, ...a.weeks, ...a.quarters].length === 0 ? (
-                  <Empty>Нарушений нет</Empty>
+                  <Empty plain>Нарушений нет</Empty>
                 ) : (
                   <table className="table">
                     <thead>
@@ -159,7 +156,7 @@ export default function Limits() {
                   <h3>Сделки при уже превышенном лимите</h3>
                 </div>
                 {a.violating_trades.length === 0 ? (
-                  <Empty>Таких сделок нет</Empty>
+                  <Empty plain>Таких сделок нет</Empty>
                 ) : (
                   <table className="table">
                     <thead>

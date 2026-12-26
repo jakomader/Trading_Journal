@@ -27,6 +27,7 @@ export function useRefreshFin() {
   const queryClient = useQueryClient()
   return useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['fin'] })
+    queryClient.invalidateQueries({ queryKey: ['profile'] })
     queryClient.invalidateQueries({ queryKey: ['accounts'] })
     queryClient.invalidateQueries({ queryKey: ['portfolio'] })
     queryClient.invalidateQueries({ queryKey: ['cashflows'] })

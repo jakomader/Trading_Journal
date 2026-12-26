@@ -36,35 +36,45 @@ function PeriodMeters({ account }: { account: AccountLimits }) {
   )
 }
 
-export default function LimitBanner({ data }: { data: LimitsStatus }) {
+export default function LimitBanner({
+  data,
+  quiet,
+}: {
+  data: LimitsStatus
+  /** Не повторять «торговля разрешена»: об этом уже сказано рядом */
+  quiet?: boolean
+}) {
   if (data.accounts.length === 0) return null
   return (
     <div className="stack">
       {data.accounts.map((a) => (
         <div key={a.account.id} className={`limit-banner ${a.status}`}>
-          <div style={{ minWidth: 240 }}>
-            <div className="small muted">
-              {data.accounts.length > 1 ? a.account.name : 'Статус торговли'} · на {fmtDate(a.date)}
-            </div>
-            <div
-              className="title"
-              style={{
-                color:
-                  a.status === 'stop'
-                    ? 'var(--neg)'
-                    : a.status === 'near'
-                      ? 'var(--warn)'
-                      : 'var(--pos)',
-              }}
-            >
-              {plainStatus(a.message)}
-            </div>
-            {a.blocked_until && (
-              <div className="small" style={{ marginTop: 4 }}>
-                Новые сделки заблокированы до <b>{fmtDate(a.blocked_until)}</b>
+          {!(quiet && data.accounts.length === 1 && a.status === 'ok') && (
+            <div style={{ minWidth: 240 }}>
+              <div className="small muted">
+                {data.accounts.length > 1 ? a.account.name : 'Статус торговли'} · на{' '}
+                {fmtDate(a.date)}
               </div>
-            )}
-          </div>
+              <div
+                className="title"
+                style={{
+                  color:
+                    a.status === 'stop'
+                      ? 'var(--neg)'
+                      : a.status === 'near'
+                        ? 'var(--warn)'
+                        : 'var(--pos)',
+                }}
+              >
+                {plainStatus(a.message)}
+              </div>
+              {a.blocked_until && (
+                <div className="small" style={{ marginTop: 4 }}>
+                  Новые сделки заблокированы до <b>{fmtDate(a.blocked_until)}</b>
+                </div>
+              )}
+            </div>
+          )}
           <PeriodMeters account={a} />
         </div>
       ))}

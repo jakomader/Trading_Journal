@@ -480,7 +480,7 @@ export default function NoteEditor() {
             setTitleTouched(true)
           }}
           style={{
-            font: '700 28px/1.1 var(--display)',
+            font: '700 22px/1.1 var(--display)',
             maxWidth: 560,
             background: 'transparent',
             border: '1px solid transparent',
