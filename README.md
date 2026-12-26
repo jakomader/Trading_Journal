@@ -6,7 +6,10 @@
 
 
 
-Uploading Торговый_журнал_для_github.mp4…
+
+
+https://github.com/user-attachments/assets/e5713800-15e4-4e64-8ad3-3fc8ef0626dd
+
 
 
 
